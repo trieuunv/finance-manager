@@ -13,6 +13,9 @@ import 'profile_screen.dart';
 import 'security_screen.dart';
 import '../../core/network/api_client.dart';
 import '../../core/services/amount_privacy.dart';
+import '../../core/notifications/notification_coordinator.dart';
+import '../../data/services/notification_api_service.dart';
+import 'notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final UserModel user;
@@ -28,7 +31,32 @@ class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
   Key _tabKey = UniqueKey();
 
+  @override
+  void initState() {
+    super.initState();
+    final coordinator = NotificationCoordinator.shared;
+    coordinator.onForegroundAlert = () {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bạn có thông báo mới.')));
+    };
+    coordinator.onOpen = (payload) => _openNotification(payload['eventKey'] as String);
+    coordinator.deliverPending();
+  }
+
+  Future<void> _openNotification(String key) async {
+    try {
+      final target = await NotificationApiService.request('open', method: 'POST', body: {'eventKey': key}) as Map;
+      if (!mounted) return;
+      final category = target['category'];
+      if (category == 'ENTRY') { setState(() => _currentIndex = 0); return; }
+      if (category == 'BUDGET') { setState(() => _currentIndex = 3); return; }
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationSourceScreen(target: Map<String, dynamic>.from(target))));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    }
+  }
+
   Future<void> _handleLogout(BuildContext context) async {
+    await NotificationCoordinator.shared.clearLocal();
     final revoked = await ApiClient.shared.logout();
     if (!context.mounted) return;
 
@@ -88,6 +116,11 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: const Color(0xFF1E293B),
         elevation: 2,
         actions: [
+          ValueListenableBuilder<int>(valueListenable: NotificationCoordinator.shared.unread, builder: (_, count, __) => IconButton(
+            tooltip: 'Thông báo và lịch nhắc',
+            icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: const Icon(Icons.notifications_outlined)),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationsScreen(userId: _user.id))),
+          )),
           IconButton(
             icon: Icon(amountsHidden ? Icons.visibility_off : Icons.visibility),
             tooltip: 'Hiện/ẩn số tiền',

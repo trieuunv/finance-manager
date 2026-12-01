@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'core/services/storage_service.dart';
@@ -6,11 +7,13 @@ import 'core/services/amount_privacy.dart';
 import 'data/services/auth_api_service.dart';
 import 'presentation/screens/login_screen.dart';
 import 'presentation/screens/home_screen.dart';
+import 'core/notifications/notification_coordinator.dart';
 
 final authNavigatorKey = GlobalKey<NavigatorState>();
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await NotificationCoordinator.shared.initialize();
   runApp(const FinanceManagerApp());
 }
 
@@ -20,6 +23,7 @@ class FinanceManagerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     ApiClient.onSessionExpired = () {
+      unawaited(NotificationCoordinator.shared.clearLocal());
       authNavigatorKey.currentState?.pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginScreen()),
         (_) => false,
@@ -63,6 +67,7 @@ class _AuthSplashWrapperState extends State<AuthSplashWrapper> {
         final token = await StorageService.getToken();
         final user = await AuthApiService.getMe(token!);
         await StorageService.saveUser(user);
+        try { await NotificationCoordinator.shared.start(user.id); } catch (_) { /* Auth restoration stays available when reminders are offline. */ }
         if (!mounted) return;
         Navigator.pushReplacement(
           context,

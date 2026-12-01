@@ -9,6 +9,7 @@ import 'forgot_password_screen.dart';
 import 'home_screen.dart';
 import 'two_factor_screen.dart';
 import '../../data/models/auth_response.dart';
+import '../../core/notifications/notification_coordinator.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -54,6 +55,7 @@ class _LoginScreenState extends State<LoginScreen> {
       response.refreshToken,
     );
     await StorageService.saveUser(response.user!);
+    try { await NotificationCoordinator.shared.start(response.user!.id); } catch (_) { /* Reminder setup must not block sign-in. */ }
     _passwordController.clear();
     if (!mounted) return;
     Navigator.pushReplacement(

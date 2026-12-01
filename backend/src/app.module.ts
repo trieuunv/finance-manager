@@ -1,3 +1,4 @@
+import { NotificationsModule } from './notifications/notifications.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -36,6 +37,7 @@ import { SplitBillsModule } from './split-bills/split-bills.module';
     RecurringTransactionsModule,
     OcrModule,
     SplitBillsModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

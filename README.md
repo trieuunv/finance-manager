@@ -86,3 +86,9 @@ flutter run
 ## 📜 Giấy Phép & Tác Giả
 - **Dự án**: Finance Manager
 
+
+## Notification reminders
+
+The notification center supports entry reminders, bill/subscription schedules, debt due dates, recurring transactions, and the existing 80%/100% budget thresholds. Device schedules use the selected IANA time zone and quiet hours. Lock-screen content stays generic; tapping a notification fetches its current target through the authenticated API.
+
+Run the new database migration with `cd backend && npx prisma migrate deploy`. Local notifications work without Firebase. To enable push, set `FCM_ENABLED=true`, set `FCM_PROJECT_ID`, and provide Firebase Admin Application Default Credentials (for example `GOOGLE_APPLICATION_CREDENTIALS` in a server secret mount). Never commit service-account keys. For Flutter builds, pass `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, and `FIREBASE_PROJECT_ID` with `--dart-define`; web builds also need `FIREBASE_VAPID_KEY`. iOS may also need `FIREBASE_IOS_BUNDLE_ID`. Reopen the app periodically so changed schedules are reconciled across devices.

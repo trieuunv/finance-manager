@@ -67,6 +67,10 @@ model User {
   lastTotpStep          Int                    @default(-1)
   mfaFailedAttempts     Int                    @default(0)
   mfaLockedUntil        DateTime?
+  notificationSettings NotificationSettings?
+  notificationReminders NotificationReminder[]
+  notificationEvents NotificationEvent[]
+  notificationDevices NotificationDevice[]
   authSessions          AuthSession[]
   twoFactorChallenges   TwoFactorChallenge[]
   twoFactorRecoveryCodes TwoFactorRecoveryCode[]
@@ -424,6 +428,7 @@ model AuthSession {
   expiresAt DateTime
   revokedAt DateTime?
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notificationDevices NotificationDevice[]
   refreshTokens SessionRefreshToken[]
   @@index([userId, revokedAt, expiresAt])
   @@map("auth_sessions")
@@ -458,4 +463,102 @@ model TwoFactorRecoveryCode {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId])
   @@map("two_factor_recovery_codes")
+}
+
+enum NotificationCategory {
+  ENTRY
+  BILL
+  DEBT
+  RECURRING
+  BUDGET
+}
+model NotificationSettings {
+  userId String @id
+  revision Int @default(0)
+  enabled Boolean @default(true)
+  timeZone String @default("UTC")
+  followDeviceTimeZone Boolean @default(true)
+  quietEnabled Boolean @default(true)
+  quietStart Int @default(1320)
+  quietEnd Int @default(420)
+  entryEnabled Boolean @default(false)
+  entryMinute Int @default(1200)
+  billsEnabled Boolean @default(true)
+  debtsEnabled Boolean @default(true)
+  recurringEnabled Boolean @default(true)
+  budgetEnabled Boolean @default(true)
+  updatedAt DateTime @default(now()) @updatedAt
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("notification_settings")
+}
+model NotificationReminder {
+  id String @id @default(uuid())
+  userId String
+  title String
+  startDate String
+  minute Int
+  frequency String
+  amount Decimal? @db.Decimal(15, 2)
+  currency String @default("VND")
+  enabled Boolean @default(true)
+  revision Int @default(0)
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, enabled])
+  @@map("notification_reminders")
+}
+model NotificationEvent {
+  id String @id @default(uuid())
+  eventKey String @unique
+  userId String
+  category NotificationCategory
+  sourceId String?
+  sourceRevision Int @default(0)
+  scheduledFor DateTime
+  deliverAt DateTime
+  title String
+  body String
+  readAt DateTime?
+  cancelledAt DateTime?
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+  @@index([userId, scheduledFor])
+  @@index([deliverAt, cancelledAt])
+  @@map("notification_events")
+}
+model NotificationDevice {
+  id String @id @default(uuid())
+  userId String
+  installationId String
+  sessionId String
+  platform String
+  permission String
+  token String? @unique
+  enabled Boolean @default(true)
+  localEventKeys String[] @default([])
+  planRevision Int @default(-1)
+  lastSeenAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+  @@unique([userId, installationId])
+  @@index([userId, enabled])
+  @@map("notification_devices")
+}
+model NotificationDelivery {
+  id String @id @default(uuid())
+  eventId String
+  deviceId String
+  status String @default("PENDING")
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  attemptedAt DateTime?
+  event NotificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  device NotificationDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  @@unique([eventId, deviceId])
+  @@index([status, nextAttemptAt])
+  @@map("notification_deliveries")
 }

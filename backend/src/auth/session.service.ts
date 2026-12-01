@@ -108,6 +108,7 @@ export class SessionService {
           where: { id: current.id },
           data: { revokedAt: new Date() },
         });
+        await tx.notificationDevice.updateMany({ where: { sessionId: current.id }, data: { enabled: false, token: null, localEventKeys: [] } });
         return null;
       }
       await tx.sessionRefreshToken.create({
@@ -158,9 +159,9 @@ export class SessionService {
 
   async revoke(userId: string, sessionId: string) {
     // An unknown or foreign ID reveals no device metadata and never affects another user's session.
-    await this.prisma.authSession.updateMany({
-      where: { id: sessionId, userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+    await this.prisma.$transaction(async tx => {
+      await tx.authSession.updateMany({ where: { id: sessionId, userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.notificationDevice.updateMany({ where: { session: { userId }, sessionId }, data: { enabled: false, token: null, localEventKeys: [] } });
     });
     return { message: 'Session revoked' };
   }
@@ -175,6 +176,7 @@ export class SessionService {
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      await tx.notificationDevice.updateMany({ where: { userId }, data: { enabled: false, token: null, localEventKeys: [] } });
     });
     return { message: 'All sessions revoked. Please sign in again.' };
   }
@@ -185,9 +187,9 @@ export class SessionService {
       select: { sessionId: true },
     });
     if (record)
-      await this.prisma.authSession.updateMany({
-        where: { id: record.sessionId, revokedAt: null },
-        data: { revokedAt: new Date() },
+      await this.prisma.$transaction(async tx => {
+        await tx.authSession.updateMany({ where: { id: record.sessionId, revokedAt: null }, data: { revokedAt: new Date() } });
+        await tx.notificationDevice.updateMany({ where: { sessionId: record.sessionId }, data: { enabled: false, token: null, localEventKeys: [] } });
       });
     return { message: 'Signed out' };
   }

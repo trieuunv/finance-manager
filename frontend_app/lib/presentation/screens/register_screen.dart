@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/storage_service.dart';
 import '../../data/services/auth_api_service.dart';
 import 'home_screen.dart';
+import '../../core/notifications/notification_coordinator.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -48,6 +49,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           response.refreshToken,
         );
         await StorageService.saveUser(response.user!);
+        try { await NotificationCoordinator.shared.start(response.user!.id); } catch (_) { /* Reminder setup must not block registration. */ }
 
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
