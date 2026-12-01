@@ -59,6 +59,17 @@ model User {
   id                    String                 @id @default(uuid())
   email                 String                 @unique
   password              String?
+  twoFactorEnabled      Boolean                @default(false)
+  twoFactorSecret       String?
+  pendingTwoFactorSessionId String?
+  pendingTwoFactorSecret String?
+  pendingTwoFactorExpiresAt DateTime?
+  lastTotpStep          Int                    @default(-1)
+  mfaFailedAttempts     Int                    @default(0)
+  mfaLockedUntil        DateTime?
+  authSessions          AuthSession[]
+  twoFactorChallenges   TwoFactorChallenge[]
+  twoFactorRecoveryCodes TwoFactorRecoveryCode[]
   sessionVersion        Int                    @default(0)
   appleSubject          String?                @unique
   emailVerified         Boolean                @default(false)
@@ -398,4 +409,53 @@ model AppleChallenge {
 
   @@index([expiresAt])
   @@map("apple_challenges")
+}
+
+model AuthSession {
+  id String @id @default(uuid())
+  userId String
+  userVersion Int
+  deviceLabel String
+  userAgent String
+  authMethod String
+  mfaVerifiedAt DateTime?
+  createdAt DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens SessionRefreshToken[]
+  @@index([userId, revokedAt, expiresAt])
+  @@map("auth_sessions")
+}
+model SessionRefreshToken {
+  id String @id @default(uuid())
+  sessionId String
+  tokenHash String @unique
+  createdAt DateTime @default(now())
+  consumedAt DateTime?
+  session AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  @@index([sessionId])
+  @@map("session_refresh_tokens")
+}
+model TwoFactorChallenge {
+  tokenHash String @id
+  userId String
+  userVersion Int
+  deviceLabel String
+  userAgent String
+  authMethod String
+  expiresAt DateTime
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([expiresAt])
+  @@map("two_factor_challenges")
+}
+model TwoFactorRecoveryCode {
+  id String @id @default(uuid())
+  userId String
+  codeHash String @unique
+  usedAt DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+  @@map("two_factor_recovery_codes")
 }
