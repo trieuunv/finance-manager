@@ -1,5 +1,8 @@
+import '../../core/services/amount_privacy.dart';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/services/storage_service.dart';
 import '../../data/models/budget_model.dart';
 import '../../data/models/report_summary_model.dart';
@@ -15,7 +18,11 @@ class DashboardTab extends StatefulWidget {
   final UserModel user;
   final VoidCallback onOpenAddTransaction;
 
-  const DashboardTab({super.key, required this.user, required this.onOpenAddTransaction});
+  const DashboardTab({
+    super.key,
+    required this.user,
+    required this.onOpenAddTransaction,
+  });
 
   @override
   State<DashboardTab> createState() => _DashboardTabState();
@@ -23,7 +30,6 @@ class DashboardTab extends StatefulWidget {
 
 class _DashboardTabState extends State<DashboardTab> {
   bool _isLoading = true;
-  bool _hideBalance = false;
   double _netWorth = 0.0;
   ReportSummaryModel? _summary;
   List<BudgetModel> _budgets = [];
@@ -43,9 +49,20 @@ class _DashboardTabState extends State<DashboardTab> {
     try {
       final walletRes = await WalletApiService.getWallets(token);
       final now = DateTime.now();
-      final summaryRes = await ReportApiService.getSummary(token: token, month: now.month, year: now.year);
-      final budgetsRes = await BudgetApiService.getBudgets(token: token, month: now.month, year: now.year);
-      final recentTxRes = await TransactionApiService.getTransactions(token: token, limit: 5);
+      final summaryRes = await ReportApiService.getSummary(
+        token: token,
+        month: now.month,
+        year: now.year,
+      );
+      final budgetsRes = await BudgetApiService.getBudgets(
+        token: token,
+        month: now.month,
+        year: now.year,
+      );
+      final recentTxRes = await TransactionApiService.getTransactions(
+        token: token,
+        limit: 5,
+      );
 
       if (!mounted) return;
       setState(() {
@@ -64,6 +81,7 @@ class _DashboardTabState extends State<DashboardTab> {
 
   @override
   Widget build(BuildContext context) {
+    AmountPrivacy.watch(context);
     final currencyFormatter = NumberFormat('#,###', 'vi_VN');
 
     return RefreshIndicator(
@@ -71,7 +89,9 @@ class _DashboardTabState extends State<DashboardTab> {
       color: const Color(0xFF38BDF8),
       backgroundColor: const Color(0xFF1E293B),
       child: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF38BDF8)))
+          ? const Center(
+              child: CircularProgressIndicator(color: Color(0xFF38BDF8)),
+            )
           : SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16.0),
@@ -85,8 +105,14 @@ class _DashboardTabState extends State<DashboardTab> {
                         radius: 22,
                         backgroundColor: const Color(0xFF0EA5E9),
                         child: Text(
-                          widget.user.fullName.isNotEmpty ? widget.user.fullName[0].toUpperCase() : 'U',
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 18),
+                          widget.user.fullName.isNotEmpty
+                              ? widget.user.fullName[0].toUpperCase()
+                              : 'U',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                            fontSize: 18,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -96,11 +122,18 @@ class _DashboardTabState extends State<DashboardTab> {
                           children: [
                             Text(
                               'Xin chào, ${widget.user.fullName} 👋',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
                             ),
                             Text(
                               widget.user.email,
-                              style: const TextStyle(color: Colors.grey, fontSize: 12),
+                              style: const TextStyle(
+                                color: Colors.grey,
+                                fontSize: 12,
+                              ),
                             ),
                           ],
                         ),
@@ -115,7 +148,10 @@ class _DashboardTabState extends State<DashboardTab> {
                     color: const Color(0xFF0F172A),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20),
-                      side: const BorderSide(color: Color(0xFF0EA5E9), width: 1.5),
+                      side: const BorderSide(
+                        color: Color(0xFF0EA5E9),
+                        width: 1.5,
+                      ),
                     ),
                     child: Container(
                       padding: const EdgeInsets.all(20),
@@ -123,7 +159,7 @@ class _DashboardTabState extends State<DashboardTab> {
                         borderRadius: BorderRadius.circular(20),
                         gradient: LinearGradient(
                           colors: [
-                            const Color(0xFF0EA5E9).withOpacity(0.25),
+                            const Color(0xFF0EA5E9).withValues(alpha: 0.25),
                             const Color(0xFF1E293B),
                           ],
                           begin: Alignment.topLeft,
@@ -138,28 +174,42 @@ class _DashboardTabState extends State<DashboardTab> {
                             children: [
                               const Row(
                                 children: [
-                                  Icon(Icons.account_balance_wallet, color: Color(0xFF38BDF8), size: 20),
+                                  Icon(
+                                    Icons.account_balance_wallet,
+                                    color: Color(0xFF38BDF8),
+                                    size: 20,
+                                  ),
                                   SizedBox(width: 8),
                                   Text(
                                     'TỔNG TÀI SẢN RÒNG (NET WORTH)',
-                                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, fontWeight: FontWeight.bold),
+                                    style: TextStyle(
+                                      color: Color(0xFF94A3B8),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ],
                               ),
                               IconButton(
                                 icon: Icon(
-                                  _hideBalance ? Icons.visibility_off : Icons.visibility,
+                                  AmountPrivacy.hidden.value
+                                      ? Icons.visibility_off
+                                      : Icons.visibility,
                                   color: Colors.white70,
                                 ),
                                 onPressed: () {
-                                  setState(() => _hideBalance = !_hideBalance);
+                                  AmountPrivacy.setHidden(
+                                    !AmountPrivacy.hidden.value,
+                                  );
                                 },
                               ),
                             ],
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            _hideBalance ? '•••••••• VND' : '${currencyFormatter.format(_netWorth)} VND',
+                            AmountPrivacy.hidden.value
+                                ? '•••••••• VND'
+                                : '${AmountPrivacy.format(currencyFormatter, _netWorth)} VND',
                             style: const TextStyle(
                               fontSize: 30,
                               fontWeight: FontWeight.bold,
@@ -181,7 +231,9 @@ class _DashboardTabState extends State<DashboardTab> {
                           color: const Color(0xFF1E293B),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(color: Colors.greenAccent.withOpacity(0.3)),
+                            side: BorderSide(
+                              color: Colors.greenAccent.withValues(alpha: 0.3),
+                            ),
                           ),
                           child: Padding(
                             padding: const EdgeInsets.all(14.0),
@@ -190,18 +242,31 @@ class _DashboardTabState extends State<DashboardTab> {
                               children: [
                                 const Row(
                                   children: [
-                                    Icon(Icons.arrow_downward, color: Colors.greenAccent, size: 18),
+                                    Icon(
+                                      Icons.arrow_downward,
+                                      color: Colors.greenAccent,
+                                      size: 18,
+                                    ),
                                     SizedBox(width: 6),
-                                    Text('Thu Nhập Tháng', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                                    Text(
+                                      'Thu Nhập Tháng',
+                                      style: TextStyle(
+                                        color: Colors.grey,
+                                        fontSize: 12,
+                                      ),
+                                    ),
                                   ],
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  _hideBalance
+                                  AmountPrivacy.hidden.value
                                       ? '•••• VND'
-                                      : '${currencyFormatter.format(_summary?.totalIncome ?? 0)} VND',
+                                      : '${AmountPrivacy.format(currencyFormatter, _summary?.totalIncome ?? 0)} VND',
                                   style: const TextStyle(
-                                      color: Colors.greenAccent, fontWeight: FontWeight.bold, fontSize: 16),
+                                    color: Colors.greenAccent,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
                                 ),
                               ],
                             ),
@@ -214,7 +279,9 @@ class _DashboardTabState extends State<DashboardTab> {
                           color: const Color(0xFF1E293B),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(color: Colors.redAccent.withOpacity(0.3)),
+                            side: BorderSide(
+                              color: Colors.redAccent.withValues(alpha: 0.3),
+                            ),
                           ),
                           child: Padding(
                             padding: const EdgeInsets.all(14.0),
@@ -223,18 +290,31 @@ class _DashboardTabState extends State<DashboardTab> {
                               children: [
                                 const Row(
                                   children: [
-                                    Icon(Icons.arrow_upward, color: Colors.redAccent, size: 18),
+                                    Icon(
+                                      Icons.arrow_upward,
+                                      color: Colors.redAccent,
+                                      size: 18,
+                                    ),
                                     SizedBox(width: 6),
-                                    Text('Chi Tiêu Tháng', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                                    Text(
+                                      'Chi Tiêu Tháng',
+                                      style: TextStyle(
+                                        color: Colors.grey,
+                                        fontSize: 12,
+                                      ),
+                                    ),
                                   ],
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  _hideBalance
+                                  AmountPrivacy.hidden.value
                                       ? '•••• VND'
-                                      : '${currencyFormatter.format(_summary?.totalExpense ?? 0)} VND',
+                                      : '${AmountPrivacy.format(currencyFormatter, _summary?.totalExpense ?? 0)} VND',
                                   style: const TextStyle(
-                                      color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 16),
+                                    color: Colors.redAccent,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
                                 ),
                               ],
                             ),
@@ -249,32 +329,53 @@ class _DashboardTabState extends State<DashboardTab> {
                   if (_budgets.isNotEmpty) ...[
                     const Text(
                       'Ngân Sách Nổi Bật Tháng Này',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
                     ),
                     const SizedBox(height: 10),
                     ..._budgets.take(3).map((b) {
                       final catName = b.category?.name ?? 'Tổng Hạn Mức';
                       final progress = (b.percentage / 100).clamp(0.0, 1.0);
                       Color progressColor = Colors.greenAccent;
-                      if (b.status == 'WARNING') progressColor = Colors.amberAccent;
-                      if (b.status == 'DANGER') progressColor = Colors.redAccent;
+                      if (b.status == 'WARNING') {
+                        progressColor = Colors.amberAccent;
+                      }
+                      if (b.status == 'DANGER') {
+                        progressColor = Colors.redAccent;
+                      }
 
                       return Card(
                         color: const Color(0xFF1E293B),
                         margin: const EdgeInsets.only(bottom: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         child: Padding(
                           padding: const EdgeInsets.all(14.0),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(catName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                                   Text(
-                                    '${b.percentage}% (${currencyFormatter.format(b.spent)} / ${currencyFormatter.format(b.amount)})',
-                                    style: TextStyle(color: progressColor, fontSize: 12, fontWeight: FontWeight.bold),
+                                    catName,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${b.percentage}% (${AmountPrivacy.format(currencyFormatter, b.spent)} / ${AmountPrivacy.format(currencyFormatter, b.amount)})',
+                                    style: TextStyle(
+                                      color: progressColor,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -300,11 +401,18 @@ class _DashboardTabState extends State<DashboardTab> {
                     children: [
                       const Text(
                         'Giao Dịch Gần Đây',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
                       ),
                       TextButton(
                         onPressed: widget.onOpenAddTransaction,
-                        child: const Text('+ Thêm mới', style: TextStyle(color: Color(0xFF38BDF8))),
+                        child: const Text(
+                          '+ Thêm mới',
+                          style: TextStyle(color: Color(0xFF38BDF8)),
+                        ),
                       ),
                     ],
                   ),
@@ -320,15 +428,27 @@ class _DashboardTabState extends State<DashboardTab> {
                       ),
                       child: Column(
                         children: [
-                          const Icon(Icons.receipt_long, color: Colors.grey, size: 40),
+                          const Icon(
+                            Icons.receipt_long,
+                            color: Colors.grey,
+                            size: 40,
+                          ),
                           const SizedBox(height: 8),
-                          const Text('Chưa có giao dịch nào gần đây', style: TextStyle(color: Colors.grey)),
+                          const Text(
+                            'Chưa có giao dịch nào gần đây',
+                            style: TextStyle(color: Colors.grey),
+                          ),
                           const SizedBox(height: 12),
                           ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0EA5E9)),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0EA5E9),
+                            ),
                             onPressed: widget.onOpenAddTransaction,
                             icon: const Icon(Icons.add, color: Colors.white),
-                            label: const Text('Ghi giao dịch đầu tiên', style: TextStyle(color: Colors.white)),
+                            label: const Text(
+                              'Ghi giao dịch đầu tiên',
+                              style: TextStyle(color: Colors.white),
+                            ),
                           ),
                         ],
                       ),
@@ -338,7 +458,7 @@ class _DashboardTabState extends State<DashboardTab> {
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       itemCount: _recentTransactions.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final tx = _recentTransactions[index];
                         final isExpense = tx.type == 'EXPENSE';
@@ -346,38 +466,58 @@ class _DashboardTabState extends State<DashboardTab> {
                         final color = isExpense
                             ? Colors.redAccent
                             : isTransfer
-                                ? Colors.amberAccent
-                                : Colors.greenAccent;
-                        final dateStr = DateFormat('dd/MM/yyyy HH:mm').format(tx.transactionDate);
+                            ? Colors.amberAccent
+                            : Colors.greenAccent;
+                        final dateStr = DateFormat('dd/MM/yyyy HH:mm')
+                            .format(tx.transactionDate);
 
                         return Card(
                           color: const Color(0xFF1E293B),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                           child: ListTile(
                             leading: CircleAvatar(
-                              backgroundColor: color.withOpacity(0.2),
+                              backgroundColor: color.withValues(alpha: 0.2),
                               child: Icon(
                                 isExpense
-                                    ? getCategoryIconData(tx.category?.icon ?? 'category')
+                                    ? getCategoryIconData(
+                                        tx.category?.icon ?? 'category',
+                                      )
                                     : isTransfer
-                                        ? Icons.swap_horiz
-                                        : Icons.arrow_downward,
+                                    ? Icons.swap_horiz
+                                    : Icons.arrow_downward,
                                 color: color,
                               ),
                             ),
                             title: Text(
                               isTransfer
                                   ? 'Chuyển tiền ví'
-                                  : (tx.category?.name ?? (isExpense ? 'Chi tiêu' : 'Thu nhập')),
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                  : (tx.category?.name ??
+                                        (isExpense ? 'Chi tiêu' : 'Thu nhập')),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             subtitle: Text(
                               '${tx.wallet?.name ?? 'Ví'} • $dateStr${tx.note != null && tx.note!.isNotEmpty ? ' (${tx.note})' : ''}',
-                              style: const TextStyle(color: Colors.grey, fontSize: 12),
+                              style: const TextStyle(
+                                color: Colors.grey,
+                                fontSize: 12,
+                              ),
                             ),
                             trailing: Text(
-                              '${isExpense ? '-' : isTransfer ? '' : '+'}${currencyFormatter.format(tx.amount)}',
-                              style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 15),
+                              '${isExpense
+                                  ? '-'
+                                  : isTransfer
+                                  ? ''
+                                  : '+'}${AmountPrivacy.format(currencyFormatter, tx.amount)}',
+                              style: TextStyle(
+                                color: color,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
                             ),
                           ),
                         );
