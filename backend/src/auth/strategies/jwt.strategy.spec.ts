@@ -1,35 +1,89 @@
-import { UnauthorizedException } from '@nestjs/common';
 import { JwtStrategy } from './jwt.strategy';
-
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
 jest.mock('@nestjs/passport', () => ({ PassportStrategy: () => class {} }));
 
-describe('JWT session revocation', () => {
-  const prisma = { user: { findUnique: jest.fn() } };
-  const strategy = new JwtStrategy(
-    prisma as any,
-    { getOrThrow: () => 'test-secret' } as any,
+describe('JWT device session enforcement', () => {
+  let prisma: any;
+  let strategy: JwtStrategy;
+  const payload = {
+    sub: 'u1',
+    sid: 's1',
+    purpose: 'access',
+    version: 2,
+    email: 'fixture@example.com',
+  };
+  beforeEach(() => {
+    prisma = {
+      user: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({
+            id: 'u1',
+            sessionVersion: 2,
+            twoFactorEnabled: false,
+          }),
+      },
+      authSession: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({
+            id: 's1',
+            userId: 'u1',
+            userVersion: 2,
+            expiresAt: new Date(Date.now() + 60000),
+            revokedAt: null,
+            mfaVerifiedAt: null,
+          }),
+        updateMany: jest.fn(),
+      },
+    };
+    strategy = new JwtStrategy(prisma, {
+      getOrThrow: () => 'fixture-secret',
+    } as any);
+  });
+  it('accepts a live session belonging to the JWT subject', async () => {
+    await expect(strategy.validate(payload)).resolves.toMatchObject({
+      id: 'u1',
+      sessionId: 's1',
+    });
+  });
+  it('rejects legacy untracked JWTs after the security migration', async () => {
+    await expect(
+      strategy.validate({ sub: 'u1', email: 'fixture@example.com' }),
+    ).rejects.toThrow();
+  });
+  it.each([
+    null,
+    {
+      userId: 'other',
+      userVersion: 2,
+      expiresAt: new Date(Date.now() + 60000),
+    },
+    { userId: 'u1', userVersion: 2, expiresAt: new Date(0) },
+    {
+      userId: 'u1',
+      userVersion: 2,
+      expiresAt: new Date(Date.now() + 60000),
+      revokedAt: new Date(),
+    },
+    { userId: 'u1', userVersion: 1, expiresAt: new Date(Date.now() + 60000) },
+  ])(
+    'rejects missing, foreign, expired, revoked or stale sessions',
+    async (session) => {
+      prisma.authSession.findUnique.mockResolvedValue(session);
+      await expect(strategy.validate(payload)).rejects.toThrow();
+    },
   );
-  it('accepts a current session', async () => {
-    prisma.user.findUnique.mockResolvedValue({ id: 'u1', sessionVersion: 2 });
-    await expect(
-      strategy.validate({ sub: 'u1', email: 'a@example.com', version: 2 }),
-    ).resolves.toMatchObject({ id: 'u1' });
-  });
-  it('rejects a session issued before a sensitive change', async () => {
+  it('rejects sessions after a password, email or MFA change', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'u1', sessionVersion: 3 });
-    await expect(
-      strategy.validate({ sub: 'u1', email: 'a@example.com', version: 2 }),
-    ).rejects.toThrow(UnauthorizedException);
+    await expect(strategy.validate(payload)).rejects.toThrow();
   });
-  it('accepts legacy sessions only until the first sensitive change', async () => {
-    prisma.user.findUnique.mockResolvedValue({ id: 'u1', sessionVersion: 0 });
-    await expect(
-      strategy.validate({ sub: 'u1', email: 'a@example.com' }),
-    ).resolves.toMatchObject({ id: 'u1' });
-    prisma.user.findUnique.mockResolvedValue({ id: 'u1', sessionVersion: 1 });
-    await expect(
-      strategy.validate({ sub: 'u1', email: 'a@example.com' }),
-    ).rejects.toThrow(UnauthorizedException);
+  it('rejects sessions that did not complete enabled MFA', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'u1',
+      sessionVersion: 2,
+      twoFactorEnabled: true,
+    });
+    await expect(strategy.validate(payload)).rejects.toThrow();
   });
 });

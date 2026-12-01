@@ -62,9 +62,16 @@ describe('AccountService', () => {
       sign: jest.fn().mockReturnValue('session'),
       verifyAsync: jest.fn(),
     };
-    service = new AccountService(prisma, jwt, {
-      get: (key: string) => settings[key],
-    } as any);
+    service = new AccountService(
+      prisma,
+      jwt,
+      {
+        get: (key: string) => settings[key],
+      } as any,
+      {
+        authenticate: jest.fn().mockResolvedValue({ accessToken: 'session' }),
+      } as any,
+    );
     (nodemailer.createTransport as jest.Mock).mockReturnValue({ sendMail });
     sendMail.mockResolvedValue({});
   });

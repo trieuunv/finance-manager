@@ -22,6 +22,8 @@ import {
   LinkAppleDto,
   UpdateProfileDto,
 } from './dto/account.dto';
+import { SecurityService } from './security.service';
+import { DeviceInfo, defaultDevice } from './session.service';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 
 export const profileSelect = {
@@ -43,6 +45,7 @@ export class AccountService {
     private prisma: PrismaService,
     private jwt: JwtService,
     private config: ConfigService,
+    private security: SecurityService,
   ) {}
 
   updateProfile(userId: string, dto: UpdateProfileDto) {
@@ -362,7 +365,7 @@ export class AccountService {
     return { message: 'Đã gỡ Apple. Vui lòng đăng nhập lại.' };
   }
 
-  async appleLogin(dto: AppleLoginDto) {
+  async appleLogin(dto: AppleLoginDto, device: DeviceInfo = defaultDevice) {
     const claims = await this.verifyApple(dto);
     let user = await this.prisma.user.findUnique({
       where: { appleSubject: claims.sub },
@@ -398,18 +401,6 @@ export class AccountService {
         throw error;
       }
     }
-    const session = await this.prisma.user.findUniqueOrThrow({
-      where: { id: user.id },
-      select: { sessionVersion: true },
-    });
-    return {
-      message: 'Đăng nhập thành công',
-      user,
-      accessToken: this.jwt.sign({
-        sub: user.id,
-        email: user.email,
-        version: session.sessionVersion,
-      }),
-    };
+    return this.security.authenticate(user.id, device, 'apple');
   }
 }

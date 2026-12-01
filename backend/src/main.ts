@@ -1,3 +1,4 @@
+import type { Request, Response, NextFunction } from 'express';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
@@ -5,7 +6,18 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  app.enableCors();
+  const origins = (process.env.WEB_ORIGINS ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  app.enableCors({ origin: origins, credentials: true });
+  app.use(
+    '/api/v1/auth',
+    (_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    },
+  );
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(
     new ValidationPipe({
@@ -19,4 +31,4 @@ async function bootstrap() {
   await app.listen(port);
   console.log(`🚀 Backend API đang chạy tại: http://localhost:${port}/api/v1`);
 }
-bootstrap();
+void bootstrap();

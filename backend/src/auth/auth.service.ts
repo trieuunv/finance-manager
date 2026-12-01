@@ -4,7 +4,8 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { SessionService, defaultDevice, DeviceInfo } from './session.service';
+import { SecurityService } from './security.service';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
@@ -17,11 +18,12 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 export class AuthService {
   constructor(
     private prisma: PrismaService,
-    private jwtService: JwtService,
+    private sessions: SessionService,
+    private security: SecurityService,
     private accounts: AccountService,
   ) {}
 
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto, device: DeviceInfo = defaultDevice) {
     const existingUser = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase() },
     });
@@ -54,16 +56,16 @@ export class AuthService {
       },
     });
 
-    const token = this.generateToken(user.id, user.email, 0);
+    const session = await this.sessions.create(user.id, device);
 
     return {
       message: 'Đăng ký tài khoản thành công',
       user,
-      accessToken: token,
+      ...session,
     };
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, device: DeviceInfo = defaultDevice) {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase() },
     });
@@ -77,24 +79,12 @@ export class AuthService {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
-    const token = this.generateToken(user.id, user.email, user.sessionVersion);
-
-    const userWithoutPassword = {
-      id: user.id,
-      email: user.email,
-      fullName: user.fullName,
-      baseCurrency: user.baseCurrency,
-      language: user.language,
-      avatarUrl: user.avatarUrl,
-      emailVerified: user.emailVerified,
-      createdAt: user.createdAt,
-    };
-
-    return {
-      message: 'Đăng nhập thành công',
-      user: userWithoutPassword,
-      accessToken: token,
-    };
+    return this.security.authenticate(
+      user.id,
+      device,
+      'password',
+      user.sessionVersion,
+    );
   }
 
   async forgotPassword(dto: ForgotPasswordDto) {
@@ -119,17 +109,5 @@ export class AuthService {
     }
 
     return user;
-  }
-
-  private generateToken(
-    userId: string,
-    email: string,
-    version: number,
-  ): string {
-    return this.jwtService.sign({
-      sub: userId,
-      version,
-      email,
-    });
   }
 }

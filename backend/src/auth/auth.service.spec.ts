@@ -21,13 +21,31 @@ const makePrisma = () => ({
 
 describe('AuthService', () => {
   let prisma: ReturnType<typeof makePrisma>;
-  let jwt: { sign: jest.Mock };
+  let sessions: { create: jest.Mock };
+  let security: { authenticate: jest.Mock };
   let service: AuthService;
 
   beforeEach(() => {
     prisma = makePrisma();
-    jwt = { sign: jest.fn().mockReturnValue('jwt-token') };
-    service = new AuthService(prisma as any, jwt as any, {} as any);
+    sessions = {
+      create: jest
+        .fn()
+        .mockResolvedValue({
+          accessToken: 'jwt-token',
+          refreshToken: 'refresh-token',
+        }),
+    };
+    security = {
+      authenticate: jest
+        .fn()
+        .mockResolvedValue({ accessToken: 'jwt-token', user: { id: 'u1' } }),
+    };
+    service = new AuthService(
+      prisma as any,
+      sessions as any,
+      security as any,
+      {} as any,
+    );
   });
 
   describe('register', () => {
@@ -55,11 +73,10 @@ describe('AuthService', () => {
       expect(await bcrypt.compare('secret123', data.password)).toBe(true);
       expect(data.baseCurrency).toBe('VND');
       expect(data.wallets.create).toMatchObject({ type: 'CASH', balance: 0 });
-      expect(jwt.sign).toHaveBeenCalledWith({
-        sub: 'u1',
-        email: 'a@test.com',
-        version: 0,
-      });
+      expect(sessions.create).toHaveBeenCalledWith(
+        'u1',
+        expect.objectContaining({ deviceLabel: expect.any(String) }),
+      );
       expect(res.accessToken).toBe('jwt-token');
     });
 
