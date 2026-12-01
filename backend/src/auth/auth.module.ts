@@ -1,14 +1,14 @@
-import { SessionService } from './session.service';
-import { SecurityService } from './security.service';
-import { SecurityController } from './security.controller';
-import { SessionTransport } from './session-transport.service';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { AuthController } from './auth.controller';
 import { AccountService } from './account.service';
+import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { SecurityController } from './security.controller';
+import { SecurityService } from './security.service';
+import { SessionTransport } from './session-transport.service';
+import { SessionService } from './session.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Module({
@@ -26,11 +26,18 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   providers: [
     AuthService,
     AccountService,
+    { provide: 'AppleIdentityVerifier', useExisting: AccountService },
     JwtStrategy,
     SessionService,
     SecurityService,
     SessionTransport,
   ],
-  exports: [AuthService, JwtStrategy, PassportModule],
+  exports: [
+    AuthService,
+    AccountService,
+    'AppleIdentityVerifier',
+    JwtStrategy,
+    PassportModule,
+  ],
 })
 export class AuthModule {}
