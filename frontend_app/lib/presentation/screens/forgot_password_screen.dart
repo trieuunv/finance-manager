@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../data/services/auth_api_service.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
@@ -18,7 +19,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _isSendingToken = false;
   bool _isResettingPassword = false;
   bool _tokenSent = false;
-  String? _receivedTokenInfo;
 
   @override
   void dispose() {
@@ -39,13 +39,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         email: _emailController.text.trim(),
       );
 
-      setState(() {
-        _tokenSent = true;
-        if (response.resetToken != null) {
-          _receivedTokenInfo = response.resetToken;
-          _tokenController.text = response.resetToken!;
-        }
-      });
+      if (!mounted) return;
+      setState(() => _tokenSent = true);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -124,14 +119,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             padding: const EdgeInsets.all(24.0),
             child: Card(
               elevation: 12,
-              color: const Color(0xFF1E293B).withOpacity(0.9),
+              color: const Color(0xFF1E293B).withValues(alpha: 0.9),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
                 side: const BorderSide(color: Color(0xFF334155)),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(24.0),
-                child: !_tokenSent ? _buildRequestTokenStep() : _buildResetPasswordStep(),
+                child: !_tokenSent
+                    ? _buildRequestTokenStep()
+                    : _buildResetPasswordStep(),
               ),
             ),
           ),
@@ -175,7 +172,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             decoration: InputDecoration(
               labelText: 'Email tài khoản',
               labelStyle: const TextStyle(color: Colors.grey),
-              prefixIcon: const Icon(Icons.email_outlined, color: Color(0xFF38BDF8)),
+              prefixIcon: const Icon(
+                Icons.email_outlined,
+                color: Color(0xFF38BDF8),
+              ),
               filled: true,
               fillColor: const Color(0xFF0F172A),
               border: OutlineInputBorder(
@@ -184,7 +184,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               ),
             ),
             validator: (value) {
-              if (value == null || value.trim().isEmpty) return 'Vui lòng nhập Email';
+              if (value == null || value.trim().isEmpty) {
+                return 'Vui lòng nhập Email';
+              }
               if (!value.contains('@')) return 'Email không hợp lệ';
               return null;
             },
@@ -205,7 +207,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   ? const CircularProgressIndicator(color: Colors.white)
                   : const Text(
                       'GỬI MÃ XÁC XNẬN',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
                     ),
             ),
           ),
@@ -229,7 +235,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           const SizedBox(height: 12),
           const Text(
             'Nhập Mã Xác Nhận',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white),
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -237,21 +247,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 13, color: Colors.grey),
           ),
-          if (_receivedTokenInfo != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0F172A),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFF38BDF8)),
-              ),
-              child: Text(
-                'Mã test nhanh: $_receivedTokenInfo',
-                style: const TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
           const SizedBox(height: 20),
           TextFormField(
             controller: _tokenController,
@@ -267,7 +262,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 borderSide: BorderSide.none,
               ),
             ),
-            validator: (value) => value == null || value.trim().isEmpty ? 'Nhập mã token' : null,
+            validator: (value) =>
+                value == null || value.trim().isEmpty ? 'Nhập mã token' : null,
           ),
           const SizedBox(height: 16),
           TextFormField(
@@ -277,7 +273,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             decoration: InputDecoration(
               labelText: 'Mật khẩu mới',
               labelStyle: const TextStyle(color: Colors.grey),
-              prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF38BDF8)),
+              prefixIcon: const Icon(
+                Icons.lock_outline,
+                color: Color(0xFF38BDF8),
+              ),
               filled: true,
               fillColor: const Color(0xFF0F172A),
               border: OutlineInputBorder(
@@ -299,13 +298,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               onPressed: _isResettingPassword ? null : _handleResetPassword,
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF10B981),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               child: _isResettingPassword
                   ? const CircularProgressIndicator(color: Colors.white)
                   : const Text(
                       'ĐẶT LẠI MẬT KHẨU',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
                     ),
             ),
           ),

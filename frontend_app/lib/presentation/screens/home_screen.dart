@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../core/services/storage_service.dart';
 import '../../data/models/user_model.dart';
 import '../tabs/budgets_tab.dart';
@@ -8,6 +9,7 @@ import '../tabs/transactions_tab.dart';
 import '../tabs/wallets_tab.dart';
 import '../widgets/add_transaction_modal.dart';
 import 'login_screen.dart';
+import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final UserModel user;
@@ -19,6 +21,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  late UserModel _user = widget.user;
   int _currentIndex = 0;
   Key _tabKey = UniqueKey();
 
@@ -53,7 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final List<Widget> tabs = [
       DashboardTab(
         key: _tabKey,
-        user: widget.user,
+        user: _user,
         onOpenAddTransaction: _openAddTransactionModal,
       ),
       TransactionsTab(key: _tabKey),
@@ -73,6 +76,23 @@ class _HomeScreenState extends State<HomeScreen> {
         elevation: 2,
         actions: [
           IconButton(
+            icon: const Icon(Icons.person_outline),
+            tooltip: 'Hồ sơ cá nhân',
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ProfileScreen()),
+              );
+              final user = await StorageService.getUser();
+              if (mounted && user != null) {
+                setState(() {
+                  _user = user;
+                  _tabKey = UniqueKey();
+                });
+              }
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.logout, color: Colors.redAccent),
             tooltip: 'Đăng xuất',
             onPressed: () => _handleLogout(context),
@@ -80,10 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: SafeArea(
-        child: IndexedStack(
-          index: _currentIndex,
-          children: tabs,
-        ),
+        child: IndexedStack(index: _currentIndex, children: tabs),
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: _openAddTransactionModal,
