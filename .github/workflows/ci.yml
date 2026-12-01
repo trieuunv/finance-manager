@@ -80,12 +80,12 @@ jobs:
       - name: Run Flutter Analyzer
         run: |
           set +e
-          flutter analyze --format machine > "$RUNNER_TEMP/flutter-analyze.txt"
+          flutter analyze > "$RUNNER_TEMP/flutter-analyze.txt" 2>&1
           result=$?
           if [ "$result" -ne 0 ]; then
             while IFS= read -r diagnostic; do
               case "$diagnostic" in
-                ERROR\|*) printf '::error::%s\n' "$diagnostic" ;;
+                *" error - "*) printf '::error::%s\n' "$diagnostic" ;;
               esac
             done < "$RUNNER_TEMP/flutter-analyze.txt"
           fi

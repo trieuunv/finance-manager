@@ -34,6 +34,7 @@ describe('device sessions and refresh rotation', () => {
         create: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      notificationDevice: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     };
     prisma.$transaction = jest.fn((fn) => fn(prisma));
     jwt = { sign: jest.fn().mockReturnValue('access-fixture') };
