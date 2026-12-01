@@ -83,11 +83,16 @@ jobs:
           flutter analyze > "$RUNNER_TEMP/flutter-analyze.txt" 2>&1
           result=$?
           if [ "$result" -ne 0 ]; then
-            while IFS= read -r diagnostic; do
-              case "$diagnostic" in
-                *" error • "*|*" warning • "*) printf '::error::%s\n' "$diagnostic" ;;
+            dart analyze --format machine > "$RUNNER_TEMP/dart-analyze.txt" 2>&1 || true
+            while IFS='|' read -r severity type code message file line column length; do
+              case "$severity" in
+                ERROR|WARNING)
+                  file=${file#"$GITHUB_WORKSPACE/"}
+                  printf '::error file=%s,line=%s,col=%s::%s: %s\n' "$file" "$line" "$column" "$code" "$message"
+                  ;;
               esac
-            done < "$RUNNER_TEMP/flutter-analyze.txt"
+            done < "$RUNNER_TEMP/dart-analyze.txt"
+            cat "$RUNNER_TEMP/dart-analyze.txt"
           fi
           cat "$RUNNER_TEMP/flutter-analyze.txt"
           exit "$result"
