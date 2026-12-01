@@ -96,3 +96,65 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Account enhancements
+
+The backend uses matching Prisma CLI/client 6.19 versions for the existing
+`prisma-client-js` schema and engine-backed `PrismaService`.
+
+```sh
+npm ci
+npx prisma generate
+npx prisma migrate deploy
+npm run build
+npm test -- --runInBand
+```
+
+Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `MAIL_FROM`, and optional
+`SMTP_USER`/`SMTP_PASSWORD` using `.env.example`. A local SMTP capture server on
+port 1025 can receive development mail. Verification and recovery codes are sent
+only by email; the database stores SHA-256 digests. Both codes expire after 15
+minutes and are consumed atomically. Resends have a 60-second cooldown. Recovery
+returns the same response for unknown addresses, cooldowns and delivery failures.
+Registration attempts delivery and returns `emailVerificationSent`; delivery
+failure does not discard the new account. Authenticated users can retry from Profile.
+
+All routes below have the `/api/v1/auth` prefix. Profile, verification and provider
+management routes require a bearer token; Apple challenge/login and recovery do not.
+
+| Method | Route | Body / behavior |
+| --- | --- | --- |
+| GET | `/me` | Public profile and wallets |
+| PATCH | `/me` | Optional `fullName`, HTTPS `avatarUrl` (`null` clears), `baseCurrency` (VND/USD), `language` (vi/en preference) |
+| POST | `/email-verification` | Send verification for the current email |
+| POST | `/change-email` | `{email}`; leaves the current email intact until verification |
+| POST | `/verify-email` | `{token}`; code must belong to the authenticated user |
+| POST | `/change-password` | `{currentPassword,newPassword}` |
+| POST | `/forgot-password` | `{email}`; sends a recovery code |
+| POST | `/reset-password` | `{token,newPassword}` |
+| POST | `/apple/challenge` | Returns a random single-use `nonce`, valid for 5 minutes |
+| POST | `/apple` | `{identityToken,nonce,fullName?}` from native iOS Sign in with Apple |
+| GET | `/sign-in-methods` | `{password: boolean, apple: boolean}` |
+| POST | `/apple/link` | Apple login body plus `currentPassword`; explicit linking to the current account |
+| POST | `/apple/unlink` | `{currentPassword}`; requires a usable password |
+
+Set `APPLE_CLIENT_ID` to the shipping iOS Bundle ID. Apple tokens are checked
+against Apple's public keys for RS256 signature, issuer, audience, expiry and
+the server-issued nonce. Returning users are found by Apple subject, never by a
+client-provided email. A matching email on a different account produces a conflict;
+sign in with the original method and explicitly link Apple instead. A subject can
+belong to only one account. An Apple-only account can establish a password through
+recovery mail before unlinking Apple. Google integration remains in child issue #36.
+
+Password changes/resets, verified email changes, and Apple link/unlink increment
+`sessionVersion`, invalidating all existing JWTs on their next authenticated request,
+including the current session. Clients must sign in again. Verification of the
+existing address and ordinary profile edits preserve sessions. Existing unversioned
+JWTs count as version zero. The migration invalidates legacy recovery codes that
+the old development API exposed. `AdminGuard` requires both a verified email and
+membership in `ADMIN_EMAILS`.
+
+The language field persists a preference; it does not translate the current UI.
+Avatar management accepts a hosted HTTPS image URL. End-to-end Apple sign-in
+requires an Apple Developer account and a provisioned iOS device/build; SMTP must
+be configured before delivery can be tested with real inboxes.
