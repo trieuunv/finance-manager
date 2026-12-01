@@ -1,8 +1,9 @@
-#
+﻿#
 # Generated file, do not edit.
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  file_saver
   firebase_core
   flutter_secure_storage_windows
   flutter_timezone
