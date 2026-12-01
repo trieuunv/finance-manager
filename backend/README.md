@@ -149,8 +149,8 @@ recovery mail before unlinking Apple. Google integration remains in child issue 
 Password changes/resets, verified email changes, and Apple link/unlink increment
 `sessionVersion`, invalidating all existing JWTs on their next authenticated request,
 including the current session. Clients must sign in again. Verification of the
-existing address and ordinary profile edits preserve sessions. Existing unversioned
-JWTs count as version zero. The migration invalidates legacy recovery codes that
+existing address and ordinary profile edits preserve sessions. The security upgrade
+requires a tracked session; older untracked JWTs must sign in again. The account migration invalidates legacy recovery codes that
 the old development API exposed. `AdminGuard` requires both a verified email and
 membership in `ADMIN_EMAILS`.
 
@@ -158,3 +158,90 @@ The language field persists a preference; it does not translate the current UI.
 Avatar management accepts a hosted HTTPS image URL. End-to-end Apple sign-in
 requires an Apple Developer account and a provisioned iOS device/build; SMTP must
 be configured before delivery can be tested with real inboxes.
+
+## Security, sessions, and two-factor authentication (#37)
+
+Use Node.js 24 for the backend and integration runner. Configure a persistent
+`MFA_ENCRYPTION_KEY` (32 random bytes encoded as base64) separately from `JWT_SECRET`.
+The example environment file includes a generation command; do not commit the
+result. Keep this key available across deployments and migrate encrypted seeds
+before rotating it. Enrollment fails closed when the key is absent. Recovery
+codes remain independent of the seed encryption key.
+
+Access JWTs expire after **15 minutes** and contain a session ID and account
+version. Refresh credentials are opaque random values stored only as SHA-256
+digests on the server. Each refresh atomically consumes the previous credential
+and rotates to a new one. Reusing a consumed credential revokes the entire device
+session, including its current access token. Sessions expire **30 days after
+sign-in**; refreshing does not extend that deadline. Every authenticated request
+checks ownership, revocation, expiry, account version and completed MFA. Device
+activity timestamps update at most once per minute. Expired/revoked records and
+digests remain in the database for audit/replay detection; session lists expose
+only active public device metadata, not credentials or MFA secrets.
+
+The Flutter client serializes refresh requests and retries an authenticated
+request at most once. A logout or account switch invalidates pending refresh
+results, and an old request is never retried under a different account. Offline
+logout clears local credentials and reports that server revocation needs a
+connection. Users can revoke the device from another signed-in device.
+
+Native applications receive access/refresh credentials for OS secure storage.
+Browser responses omit the refresh credential and set `fm_refresh` as an HttpOnly,
+SameSite=Strict cookie scoped to `/api/v1/auth`; production sets Secure. The browser
+keeps access JWTs only in memory. Set `NODE_ENV=production`, serve HTTPS, and set
+`WEB_ORIGINS` to exact trusted origins. Browser cookie refresh/logout require an
+allowlisted Origin; API operations always require bearer authorization and do not
+authenticate through cookies. Host the API and web client on the same site for
+SameSite=Strict cookies. Concurrent refreshes from separate browser tabs can be
+treated as credential reuse and require signing in again. Server/proxy logs must
+exclude authorization headers, cookies, credentials, authenticator seeds and codes;
+the application does not log these values. Authentication responses use no-store.
+
+| Method | Route under `/api/v1/auth` | Behavior |
+| --- | --- | --- |
+| POST | `/refresh` | Native `{refreshToken}` or trusted browser cookie; rotate credentials |
+| POST | `/logout` | Revoke the cookie/native refresh session and clear the browser cookie |
+| GET | `/sessions` | List active sessions and identify the current session |
+| DELETE | `/sessions/:sessionId` | Revoke one owned session immediately |
+| POST | `/sessions/revoke-all` | Revoke every session and sign in again |
+| GET | `/2fa` | Enabled status and number of unused recovery codes |
+| POST | `/2fa/enroll` | `{currentPassword?}`; return a manual setup key and otpauth URI |
+| POST | `/2fa/confirm` | `{code}`; confirm setup and return ten recovery codes once |
+| POST | `/2fa/challenge` | `{challengeToken,code}` after primary sign-in; complete MFA |
+| POST | `/2fa/recovery-codes` | `{currentPassword?,code?}`; replace all recovery codes |
+| POST | `/2fa/disable` | `{currentPassword?,code?}`; disable MFA after identity checks |
+
+Session/device and enrollment/settings routes require bearer authorization.
+Enrollment requires the current password, or an Apple-only sign-in within five
+minutes. Pending setup expires after ten minutes and is bound to the initiating
+session. TOTP uses RFC 6238 SHA1, six digits, thirty-second steps and a one-step
+clock tolerance; successful steps cannot be reused. Seeds are encrypted using
+AES-256-GCM with the user ID as authenticated context. Confirmation enables MFA
+and invalidates existing sessions. Recovery codes contain 128 random bits each,
+are stored only as hashes, and are consumed atomically.
+
+When MFA is enabled, password **and Apple** sign-in return only a five-minute
+challenge until a TOTP or unused recovery code is verified. Five failed factor
+checks lock verification for fifteen minutes across all challenges. Disabling MFA
+or replacing recovery codes requires the primary identity proof plus a valid
+factor, or a full MFA sign-in within the previous five minutes. These changes
+invalidate all sessions. A recent recovery-code sign-in can therefore recover
+access even after consuming the last backup code. Email password recovery never
+disables MFA and never grants a session; it still requires MFA on the next sign-in.
+There is no email-only reset or automated bypass if both the authenticator and all
+recovery codes have been lost.
+
+Run `npm test -- --runInBand`, `npm run build`, then
+`npm run test:security:integration`. The integration runner requires a local
+PostgreSQL role able to create databases (`SECURITY_TEST_DATABASE_URL` overrides
+`DATABASE_URL`). It creates a random database with a fixed test prefix, exercises
+actual HTTP authorization, rotation/reuse, MFA/recovery/lockouts, origin/cookie
+rules and the migration against populated accounts, then drops only that test
+database. CI runs it against a disposable PostgreSQL service.
+
+The older migration history contains SQLite and duplicate initialization scripts.
+A fresh PostgreSQL deployment needs a consistent baseline before replaying that
+history; do not execute the historical SQLite initialization against PostgreSQL.
+The new security migration is independently tested against the existing account
+schema and matches the current Prisma schema. Deploying migrations to an existing
+application database remains a separate operational step.
