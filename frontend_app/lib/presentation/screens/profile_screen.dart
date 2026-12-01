@@ -6,6 +6,7 @@ import 'login_screen.dart';
 import '../../core/services/storage_service.dart';
 import '../../data/models/user_model.dart';
 import '../../data/services/auth_api_service.dart';
+import '../widgets/data_tools_section.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -269,6 +270,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _newPassword.clear();
               await _signInAgain();
             }),
+          DataToolsSection(
+            email: _user!.email,
+            appleLinked: _appleLinked,
+            onDeleted: _signInAgain,
+          ),
         ],
       ],
     ),

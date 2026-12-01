@@ -12,6 +12,26 @@ import '../models/auth_response.dart';
 import '../models/user_model.dart';
 
 class AuthApiService {
+  static Future<Map<String, String>> appleDeletionProof() async {
+    final challenge = await ApiClient.shared.post(
+      Uri.parse('${ApiConstants.baseUrl}/auth/apple/challenge'),
+      headers: ApiHeaders.json,
+    );
+    final challengeData = jsonDecode(challenge.body);
+    if (challenge.statusCode != 200) {
+      throw Exception(_extractErrorMessage(challengeData));
+    }
+    final nonce = challengeData['nonce'] as String;
+    final credential = await SignInWithApple.getAppleIDCredential(
+      scopes: const [],
+      nonce: nonce,
+    );
+    if (credential.identityToken == null) {
+      throw Exception('Apple không trả về token xác minh');
+    }
+    return {'identityToken': credential.identityToken!, 'nonce': nonce};
+  }
+
   static Future<AuthResponse> verifyTwoFactor(
     String challengeToken,
     String code,
