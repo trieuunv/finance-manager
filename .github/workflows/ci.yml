@@ -39,7 +39,7 @@ jobs:
         with:
           node-version: 24
           cache: 'npm'
-          cache-directory: backend/package-lock.json
+          cache-dependency-path: backend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -78,7 +78,19 @@ jobs:
         run: flutter pub get
 
       - name: Run Flutter Analyzer
-        run: flutter analyze
+        run: |
+          set +e
+          flutter analyze --format machine > "$RUNNER_TEMP/flutter-analyze.txt"
+          result=$?
+          if [ "$result" -ne 0 ]; then
+            while IFS= read -r diagnostic; do
+              case "$diagnostic" in
+                ERROR\|*) printf '::error::%s\n' "$diagnostic" ;;
+              esac
+            done < "$RUNNER_TEMP/flutter-analyze.txt"
+          fi
+          cat "$RUNNER_TEMP/flutter-analyze.txt"
+          exit "$result"
 
       - name: Run Flutter Unit & Widget Tests
         run: flutter test
