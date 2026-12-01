@@ -312,6 +312,13 @@ export class AccountService {
     return claims;
   }
 
+  async verifyDeletionIdentity(userId: string, dto: AppleLoginDto) {
+    const claims = await this.verifyApple(dto);
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { appleSubject: true } });
+    if (!user.appleSubject || user.appleSubject !== claims.sub)
+      throw new UnauthorizedException('Apple ID không khớp với tài khoản này');
+  }
+
   async signInMethods(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
