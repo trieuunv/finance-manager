@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../core/services/storage_service.dart';
 import '../../data/services/auth_api_service.dart';
 import 'home_screen.dart';
@@ -40,8 +41,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
         fullName: _fullNameController.text.trim(),
       );
 
+      if (!mounted) return;
       if (response.accessToken != null && response.user != null) {
-        await StorageService.saveToken(response.accessToken!);
+        await StorageService.saveSession(
+          response.accessToken!,
+          response.refreshToken,
+        );
         await StorageService.saveUser(response.user!);
 
         if (!mounted) return;
@@ -54,9 +59,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
         Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(
-            builder: (_) => HomeScreen(user: response.user!),
-          ),
+          MaterialPageRoute(builder: (_) => HomeScreen(user: response.user!)),
           (route) => false,
         );
       }
@@ -92,7 +95,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               padding: const EdgeInsets.all(24.0),
               child: Card(
                 elevation: 12,
-                color: const Color(0xFF1E293B).withOpacity(0.9),
+                color: const Color(0xFF1E293B).withValues(alpha: 0.9),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(20),
                   side: const BorderSide(color: Color(0xFF334155)),
@@ -121,10 +124,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         const SizedBox(height: 4),
                         const Text(
                           'Bắt đầu quản lý tài chính cá nhân thông minh',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.grey,
-                          ),
+                          style: TextStyle(fontSize: 13, color: Colors.grey),
                         ),
                         const SizedBox(height: 24),
 
@@ -135,7 +135,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           decoration: InputDecoration(
                             labelText: 'Họ và tên',
                             labelStyle: const TextStyle(color: Colors.grey),
-                            prefixIcon: const Icon(Icons.person_outline, color: Color(0xFF38BDF8)),
+                            prefixIcon: const Icon(
+                              Icons.person_outline,
+                              color: Color(0xFF38BDF8),
+                            ),
                             filled: true,
                             fillColor: const Color(0xFF0F172A),
                             border: OutlineInputBorder(
@@ -160,7 +163,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           decoration: InputDecoration(
                             labelText: 'Email',
                             labelStyle: const TextStyle(color: Colors.grey),
-                            prefixIcon: const Icon(Icons.email_outlined, color: Color(0xFF38BDF8)),
+                            prefixIcon: const Icon(
+                              Icons.email_outlined,
+                              color: Color(0xFF38BDF8),
+                            ),
                             filled: true,
                             fillColor: const Color(0xFF0F172A),
                             border: OutlineInputBorder(
@@ -188,14 +194,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           decoration: InputDecoration(
                             labelText: 'Mật khẩu',
                             labelStyle: const TextStyle(color: Colors.grey),
-                            prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF38BDF8)),
+                            prefixIcon: const Icon(
+                              Icons.lock_outline,
+                              color: Color(0xFF38BDF8),
+                            ),
                             suffixIcon: IconButton(
                               icon: Icon(
-                                _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                                _obscurePassword
+                                    ? Icons.visibility_off
+                                    : Icons.visibility,
                                 color: Colors.grey,
                               ),
                               onPressed: () {
-                                setState(() => _obscurePassword = !_obscurePassword);
+                                setState(
+                                  () => _obscurePassword = !_obscurePassword,
+                                );
                               },
                             ),
                             filled: true,
@@ -225,7 +238,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           decoration: InputDecoration(
                             labelText: 'Xác nhận mật khẩu',
                             labelStyle: const TextStyle(color: Colors.grey),
-                            prefixIcon: const Icon(Icons.lock_reset, color: Color(0xFF38BDF8)),
+                            prefixIcon: const Icon(
+                              Icons.lock_reset,
+                              color: Color(0xFF38BDF8),
+                            ),
                             filled: true,
                             fillColor: const Color(0xFF0F172A),
                             border: OutlineInputBorder(

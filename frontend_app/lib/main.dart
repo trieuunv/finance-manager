@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import 'core/services/storage_service.dart';
-import 'data/models/user_model.dart';
+import 'core/network/api_client.dart';
+import 'core/services/amount_privacy.dart';
 import 'data/services/auth_api_service.dart';
 import 'presentation/screens/login_screen.dart';
 import 'presentation/screens/home_screen.dart';
+
+final authNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,7 +19,15 @@ class FinanceManagerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    ApiClient.onSessionExpired = () {
+      authNavigatorKey.currentState?.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (_) => false,
+      );
+    };
     return MaterialApp(
+      navigatorKey: authNavigatorKey,
+      builder: (_, child) => AmountPrivacyScope(child: child!),
       title: 'Finance Manager',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -44,26 +55,29 @@ class _AuthSplashWrapperState extends State<AuthSplashWrapper> {
     _checkInitialAuth();
   }
 
+  String? _authError;
   Future<void> _checkInitialAuth() async {
-    final token = await StorageService.getToken();
-
-    if (token != null && token.isNotEmpty) {
-      try {
-        final user = await AuthApiService.getMe(token);
+    try {
+      await AmountPrivacy.load();
+      if (await ApiClient.shared.restoreSession()) {
+        final token = await StorageService.getToken();
+        final user = await AuthApiService.getMe(token!);
         await StorageService.saveUser(user);
-
         if (!mounted) return;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => HomeScreen(user: user)),
         );
         return;
-      } catch (_) {
-        // Token không hợp lệ hoặc đã hết hạn
-        await StorageService.clearAuthData();
       }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _authError = 'Không thể khôi phục phiên an toàn. Hãy kiểm tra kết nối và kho bảo mật của thiết bị rồi thử lại.',
+        );
+      }
+      return;
     }
-
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
@@ -73,8 +87,27 @@ class _AuthSplashWrapperState extends State<AuthSplashWrapper> {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(child: CircularProgressIndicator(color: Color(0xFF38BDF8))),
+    return Scaffold(
+      body: Center(
+        child: _authError == null
+            ? const CircularProgressIndicator(color: Color(0xFF38BDF8))
+            : Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_authError!),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _authError = null);
+                        _checkInitialAuth();
+                      },
+                      child: const Text('Thử lại'),
+                    ),
+                  ],
+                ),
+              ),
+      ),
     );
   }
 }

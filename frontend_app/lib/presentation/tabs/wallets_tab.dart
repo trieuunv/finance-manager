@@ -1,5 +1,8 @@
+import '../../core/services/amount_privacy.dart';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/services/storage_service.dart';
 import '../../data/models/wallet_model.dart';
 import '../../data/services/wallet_api_service.dart';
@@ -30,7 +33,7 @@ class _WalletsTabState extends State<WalletsTab> {
 
     try {
       final res = await WalletApiService.getWallets(token);
-      if (!mounted) return;
+      if (!mounted || !context.mounted) return;
       setState(() {
         _wallets = res.wallets;
         _netWorth = res.netWorth;
@@ -54,7 +57,10 @@ class _WalletsTabState extends State<WalletsTab> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1E293B),
-          title: const Text('Thêm Ví Mới', style: TextStyle(color: Colors.white)),
+          title: const Text(
+            'Thêm Ví Mới',
+            style: TextStyle(color: Colors.white),
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -68,14 +74,23 @@ class _WalletsTabState extends State<WalletsTab> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: selectedType,
+                initialValue: selectedType,
                 dropdownColor: const Color(0xFF0F172A),
                 style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(labelText: 'Loại ví', labelStyle: TextStyle(color: Colors.grey)),
+                decoration: const InputDecoration(
+                  labelText: 'Loại ví',
+                  labelStyle: TextStyle(color: Colors.grey),
+                ),
                 items: const [
                   DropdownMenuItem(value: 'CASH', child: Text('Tiền mặt')),
-                  DropdownMenuItem(value: 'BANK', child: Text('Tài khoản Ngân hàng')),
-                  DropdownMenuItem(value: 'E_WALLET', child: Text('Ví điện tử')),
+                  DropdownMenuItem(
+                    value: 'BANK',
+                    child: Text('Tài khoản Ngân hàng'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'E_WALLET',
+                    child: Text('Ví điện tử'),
+                  ),
                 ],
                 onChanged: (val) {
                   if (val != null) setDialogState(() => selectedType = val);
@@ -84,6 +99,7 @@ class _WalletsTabState extends State<WalletsTab> {
               const SizedBox(height: 12),
               TextField(
                 controller: balanceCtrl,
+                obscureText: AmountPrivacy.hidden.value,
                 keyboardType: TextInputType.number,
                 style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
@@ -93,17 +109,25 @@ class _WalletsTabState extends State<WalletsTab> {
               ),
               const SizedBox(height: 12),
               SwitchListTile(
-                title: const Text('Ẩn khỏi Tổng tài sản', style: TextStyle(color: Colors.white, fontSize: 13)),
+                title: const Text(
+                  'Ẩn khỏi Tổng tài sản',
+                  style: TextStyle(color: Colors.white, fontSize: 13),
+                ),
                 value: isExcluded,
-                activeColor: const Color(0xFF38BDF8),
+                activeThumbColor: const Color(0xFF38BDF8),
                 onChanged: (val) => setDialogState(() => isExcluded = val),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Hủy', style: TextStyle(color: Colors.grey))),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
+            ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0EA5E9)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0EA5E9),
+              ),
               onPressed: () async {
                 final name = nameCtrl.text.trim();
                 final balance = double.tryParse(balanceCtrl.text) ?? 0.0;
@@ -121,19 +145,29 @@ class _WalletsTabState extends State<WalletsTab> {
                     currency: 'VND',
                     isExcludedFromTotal: isExcluded,
                   );
-                  if (!mounted) return;
+                  if (!mounted || !context.mounted) return;
                   Navigator.pop(ctx);
                   _loadWallets();
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Tạo ví mới thành công'), backgroundColor: Colors.green),
+                    const SnackBar(
+                      content: Text('Tạo ví mới thành công'),
+                      backgroundColor: Colors.green,
+                    ),
                   );
                 } catch (e) {
+                  if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
+                    SnackBar(
+                      content: Text(e.toString()),
+                      backgroundColor: Colors.red,
+                    ),
                   );
                 }
               },
-              child: const Text('Tạo Ví', style: TextStyle(color: Colors.white)),
+              child: const Text(
+                'Tạo Ví',
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -164,6 +198,7 @@ class _WalletsTabState extends State<WalletsTab> {
 
   @override
   Widget build(BuildContext context) {
+    AmountPrivacy.watch(context);
     final currencyFormatter = NumberFormat('#,###', 'vi_VN');
 
     return RefreshIndicator(
@@ -171,7 +206,9 @@ class _WalletsTabState extends State<WalletsTab> {
       color: const Color(0xFF38BDF8),
       backgroundColor: const Color(0xFF1E293B),
       child: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF38BDF8)))
+          ? const Center(
+              child: CircularProgressIndicator(color: Color(0xFF38BDF8)),
+            )
           : SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16.0),
@@ -190,11 +227,18 @@ class _WalletsTabState extends State<WalletsTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('TỔNG SỐ DƯ TÍNH THUẾ & RÒNG', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                          const Text(
+                            'TỔNG SỐ DƯ TÍNH THUẾ & RÒNG',
+                            style: TextStyle(color: Colors.grey, fontSize: 12),
+                          ),
                           const SizedBox(height: 6),
                           Text(
-                            '${currencyFormatter.format(_netWorth)} VND',
-                            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Colors.white),
+                            '${AmountPrivacy.format(currencyFormatter, _netWorth)} VND',
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
                           ),
                           const SizedBox(height: 16),
                           Row(
@@ -203,23 +247,43 @@ class _WalletsTabState extends State<WalletsTab> {
                                 child: ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: const Color(0xFF0EA5E9),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
                                   ),
                                   onPressed: _openAddWalletDialog,
-                                  icon: const Icon(Icons.add, color: Colors.white),
-                                  label: const Text('Thêm Ví Mới', style: TextStyle(color: Colors.white)),
+                                  icon: const Icon(
+                                    Icons.add,
+                                    color: Colors.white,
+                                  ),
+                                  label: const Text(
+                                    'Thêm Ví Mới',
+                                    style: TextStyle(color: Colors.white),
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
-                                    side: const BorderSide(color: Color(0xFF38BDF8)),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    side: const BorderSide(
+                                      color: Color(0xFF38BDF8),
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
                                   ),
-                                  onPressed: _wallets.length >= 2 ? _openTransferModal : null,
-                                  icon: const Icon(Icons.swap_horiz, color: Color(0xFF38BDF8)),
-                                  label: const Text('Chuyển Khoản', style: TextStyle(color: Color(0xFF38BDF8))),
+                                  onPressed: _wallets.length >= 2
+                                      ? _openTransferModal
+                                      : null,
+                                  icon: const Icon(
+                                    Icons.swap_horiz,
+                                    color: Color(0xFF38BDF8),
+                                  ),
+                                  label: const Text(
+                                    'Chuyển Khoản',
+                                    style: TextStyle(color: Color(0xFF38BDF8)),
+                                  ),
                                 ),
                               ),
                             ],
@@ -232,7 +296,11 @@ class _WalletsTabState extends State<WalletsTab> {
 
                   const Text(
                     'Danh Sách Ví & Tài Khoản',
-                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
                   ),
                   const SizedBox(height: 12),
 
@@ -240,7 +308,7 @@ class _WalletsTabState extends State<WalletsTab> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: _wallets.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
                       final wallet = _wallets[index];
                       return Card(
@@ -248,34 +316,65 @@ class _WalletsTabState extends State<WalletsTab> {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                           side: BorderSide(
-                            color: wallet.isExcludedFromTotal ? Colors.grey.shade800 : const Color(0xFF334155),
+                            color: wallet.isExcludedFromTotal
+                                ? Colors.grey.shade800
+                                : const Color(0xFF334155),
                           ),
                         ),
                         child: ListTile(
                           leading: CircleAvatar(
-                            backgroundColor: const Color(0xFF0EA5E9).withOpacity(0.2),
-                            child: Icon(_getWalletIcon(wallet.type), color: const Color(0xFF38BDF8)),
+                            backgroundColor: const Color(0xFF0EA5E9)
+                                .withValues(alpha: 0.2),
+                            child: Icon(
+                              _getWalletIcon(wallet.type),
+                              color: const Color(0xFF38BDF8),
+                            ),
                           ),
                           title: Row(
                             children: [
-                              Text(wallet.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              Text(
+                                wallet.name,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                               if (wallet.isExcludedFromTotal) ...[
                                 const SizedBox(width: 6),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: Colors.grey.shade800,
                                     borderRadius: BorderRadius.circular(4),
                                   ),
-                                  child: const Text('Ẩn khỏi tổng', style: TextStyle(color: Colors.grey, fontSize: 10)),
+                                  child: const Text(
+                                    'Ẩn khỏi tổng',
+                                    style: TextStyle(
+                                      color: Colors.grey,
+                                      fontSize: 10,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ],
                           ),
-                          subtitle: Text('Loại: ${wallet.type}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                          subtitle: Text(
+                            'Loại: ${wallet.type}',
+                            style: const TextStyle(
+                              color: Colors.grey,
+                              fontSize: 12,
+                            ),
+                          ),
                           trailing: Text(
-                            '${currencyFormatter.format(wallet.balance)} ${wallet.currency}',
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                            '${AmountPrivacy.format(currencyFormatter, wallet.balance)} ${wallet.currency}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
                           ),
                         ),
                       );

@@ -4,7 +4,7 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../../core/services/storage_service.dart';
 
-import 'package:http/http.dart' as http;
+import '../../core/network/api_client.dart';
 
 import '../../core/constants/api_constants.dart';
 import '../../core/network/api_headers.dart';
@@ -12,6 +12,47 @@ import '../models/auth_response.dart';
 import '../models/user_model.dart';
 
 class AuthApiService {
+  static Future<AuthResponse> verifyTwoFactor(
+    String challengeToken,
+    String code,
+  ) async {
+    final response = await ApiClient.shared.post(
+      Uri.parse('${ApiConstants.baseUrl}/auth/2fa/challenge'),
+      headers: ApiHeaders.json,
+      body: jsonEncode({'challengeToken': challengeToken, 'code': code}),
+    );
+    final result = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      throw Exception(_extractErrorMessage(result));
+    }
+    return AuthResponse.fromJson(result);
+  }
+
+  static Future<dynamic> securityRequest(
+    String route, {
+    String method = 'GET',
+    Map<String, dynamic> body = const {},
+  }) async {
+    final token = await StorageService.getToken();
+    if (token == null) throw Exception('Vui lòng đăng nhập lại');
+    final uri = Uri.parse('${ApiConstants.baseUrl}/auth/$route');
+    final headers = ApiHeaders.auth(token);
+    final response = switch (method) {
+      'POST' => await ApiClient.shared.post(
+        uri,
+        headers: headers,
+        body: jsonEncode(body),
+      ),
+      'DELETE' => await ApiClient.shared.delete(uri, headers: headers),
+      _ => await ApiClient.shared.get(uri, headers: headers),
+    };
+    final result = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      throw Exception(_extractErrorMessage(result));
+    }
+    return result;
+  }
+
   static Future<Map<String, dynamic>> accountRequest(
     String route,
     Map<String, dynamic> data, {
@@ -21,12 +62,12 @@ class AuthApiService {
     if (token == null) throw Exception('Vui lòng đăng nhập lại');
     final uri = Uri.parse('${ApiConstants.baseUrl}/auth/$route');
     final response = patch
-        ? await http.patch(
+        ? await ApiClient.shared.patch(
             uri,
             headers: ApiHeaders.auth(token),
             body: jsonEncode(data),
           )
-        : await http.post(
+        : await ApiClient.shared.post(
             uri,
             headers: ApiHeaders.auth(token),
             body: jsonEncode(data),
@@ -41,7 +82,7 @@ class AuthApiService {
   static Future<Map<String, dynamic>> signInMethods() async {
     final token = await StorageService.getToken();
     if (token == null) throw Exception('Vui lòng đăng nhập lại');
-    final response = await http.get(
+    final response = await ApiClient.shared.get(
       Uri.parse('${ApiConstants.baseUrl}/auth/sign-in-methods'),
       headers: ApiHeaders.auth(token),
     );
@@ -53,7 +94,7 @@ class AuthApiService {
   }
 
   static Future<AuthResponse> appleLogin({String? linkPassword}) async {
-    final challenge = await http.post(
+    final challenge = await ApiClient.shared.post(
       Uri.parse('${ApiConstants.baseUrl}/auth/apple/challenge'),
       headers: ApiHeaders.json,
     );
@@ -85,7 +126,7 @@ class AuthApiService {
       });
       return AuthResponse.fromJson(result);
     }
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse('${ApiConstants.baseUrl}/auth/apple'),
       headers: ApiHeaders.json,
       body: jsonEncode({
@@ -107,7 +148,7 @@ class AuthApiService {
     required String password,
     required String fullName,
   }) async {
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.register),
       headers: ApiHeaders.json,
       body: jsonEncode({
@@ -132,7 +173,7 @@ class AuthApiService {
     required String email,
     required String password,
   }) async {
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.login),
       headers: ApiHeaders.json,
       body: jsonEncode({'email': email, 'password': password}),
@@ -150,7 +191,7 @@ class AuthApiService {
 
   // 3. Quên mật khẩu
   static Future<AuthResponse> forgotPassword({required String email}) async {
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.forgotPassword),
       headers: ApiHeaders.json,
       body: jsonEncode({'email': email}),
@@ -171,7 +212,7 @@ class AuthApiService {
     required String token,
     required String newPassword,
   }) async {
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.resetPassword),
       headers: ApiHeaders.json,
       body: jsonEncode({'token': token, 'newPassword': newPassword}),
@@ -189,7 +230,7 @@ class AuthApiService {
 
   // 5. Lấy thông tin tài khoản hiện tại (Me)
   static Future<UserModel> getMe(String token) async {
-    final response = await http.get(
+    final response = await ApiClient.shared.get(
       Uri.parse(ApiConstants.getMe),
       headers: ApiHeaders.auth(token),
     );

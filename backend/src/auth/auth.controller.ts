@@ -1,3 +1,5 @@
+import type { Request, Response } from 'express';
+import { SessionTransport } from './session-transport.service';
 import {
   Body,
   Controller,
@@ -7,6 +9,8 @@ import {
   Patch,
   Post,
   UseGuards,
+  Req,
+  Res,
 } from '@nestjs/common';
 import { AccountService } from './account.service';
 import {
@@ -31,11 +35,19 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly accountService: AccountService,
+    private readonly transport: SessionTransport,
   ) {}
 
   @Post('register')
-  async register(@Body() dto: RegisterDto) {
-    const result = await this.authService.register(dto);
+  async register(
+    @Body() dto: RegisterDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.register(
+      dto,
+      this.transport.device(req),
+    );
     let emailVerificationSent = false;
     try {
       await this.accountService.requestVerification(result.user.id);
@@ -43,13 +55,25 @@ export class AuthController {
     } catch {
       // Registration remains usable if SMTP is temporarily unavailable. The profile offers retry.
     }
-    return { ...result, emailVerificationSent };
+    return this.transport.deliver(
+      { ...result, emailVerificationSent },
+      req,
+      res,
+    );
   }
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  async login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.transport.deliver(
+      await this.authService.login(dto, this.transport.device(req)),
+      req,
+      res,
+    );
   }
 
   @Post('forgot-password')
@@ -110,8 +134,16 @@ export class AuthController {
 
   @Post('apple')
   @HttpCode(HttpStatus.OK)
-  appleLogin(@Body() dto: AppleLoginDto) {
-    return this.accountService.appleLogin(dto);
+  async appleLogin(
+    @Body() dto: AppleLoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.transport.deliver(
+      await this.accountService.appleLogin(dto, this.transport.device(req)),
+      req,
+      res,
+    );
   }
 
   @Get('sign-in-methods')
