@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+
+import '../../core/network/api_client.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/network/api_headers.dart';
 import '../models/transaction_model.dart';
@@ -28,17 +29,24 @@ class TransactionApiService {
     int? limit,
   }) async {
     final queryParams = <String, String>{};
-    if (startDate != null && startDate.isNotEmpty) queryParams['startDate'] = startDate;
+    if (startDate != null && startDate.isNotEmpty) {
+      queryParams['startDate'] = startDate;
+    }
     if (endDate != null && endDate.isNotEmpty) queryParams['endDate'] = endDate;
-    if (walletId != null && walletId.isNotEmpty) queryParams['walletId'] = walletId;
-    if (categoryId != null && categoryId.isNotEmpty) queryParams['categoryId'] = categoryId;
+    if (walletId != null && walletId.isNotEmpty) {
+      queryParams['walletId'] = walletId;
+    }
+    if (categoryId != null && categoryId.isNotEmpty) {
+      queryParams['categoryId'] = categoryId;
+    }
     if (type != null && type.isNotEmpty) queryParams['type'] = type;
     if (search != null && search.isNotEmpty) queryParams['search'] = search;
     if (limit != null) queryParams['limit'] = limit.toString();
 
-    final uri = Uri.parse(ApiConstants.transactions).replace(queryParameters: queryParams);
+    final uri = Uri.parse(ApiConstants.transactions)
+        .replace(queryParameters: queryParams);
 
-    final response = await http.get(
+    final response = await ApiClient.shared.get(
       uri,
       headers: ApiHeaders.auth(token),
     );
@@ -49,7 +57,9 @@ class TransactionApiService {
           .map((i) => TransactionModel.fromJson(i))
           .toList();
     } else {
-      throw Exception(resData['message'] ?? 'Không thể tải danh sách giao dịch');
+      throw Exception(
+        resData['message'] ?? 'Không thể tải danh sách giao dịch',
+      );
     }
   }
 
@@ -64,7 +74,7 @@ class TransactionApiService {
     DateTime? transactionDate,
     String? note,
   }) async {
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.transactions),
       headers: ApiHeaders.auth(token),
       body: jsonEncode({
@@ -74,7 +84,8 @@ class TransactionApiService {
         'type': type,
         'fromWalletId': fromWalletId,
         'toWalletId': toWalletId,
-        'transactionDate': (transactionDate ?? DateTime.now()).toIso8601String(),
+        'transactionDate': (transactionDate ?? DateTime.now())
+            .toIso8601String(),
         'note': note,
       }),
     );
@@ -84,7 +95,8 @@ class TransactionApiService {
       final data = resData['data'];
       return TransactionCreateResult(
         transaction: TransactionModel.fromJson(data['transaction']),
-        updatedWalletBalance: (data['updatedWalletBalance'] as num?)?.toDouble() ?? 0.0,
+        updatedWalletBalance:
+            (data['updatedWalletBalance'] as num?)?.toDouble() ?? 0.0,
         budgetAlert: BudgetAlertInfo.fromJson(data['budgetAlert'] ?? {}),
       );
     } else {
@@ -93,7 +105,7 @@ class TransactionApiService {
   }
 
   static Future<void> deleteTransaction(String token, String id) async {
-    final response = await http.delete(
+    final response = await ApiClient.shared.delete(
       Uri.parse('${ApiConstants.transactions}/$id'),
       headers: ApiHeaders.auth(token),
     );

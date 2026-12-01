@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+
+import '../../core/network/api_client.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/network/api_headers.dart';
 import '../models/report_summary_model.dart';
@@ -14,9 +15,10 @@ class ReportApiService {
     if (month != null) queryParams['month'] = month.toString();
     if (year != null) queryParams['year'] = year.toString();
 
-    final uri = Uri.parse(ApiConstants.reportsSummary).replace(queryParameters: queryParams);
+    final uri = Uri.parse(ApiConstants.reportsSummary)
+        .replace(queryParameters: queryParams);
 
-    final response = await http.get(
+    final response = await ApiClient.shared.get(
       uri,
       headers: ApiHeaders.auth(token),
     );

@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+
+import '../../core/network/api_client.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/network/api_headers.dart';
 import '../models/budget_model.dart';
@@ -14,9 +15,10 @@ class BudgetApiService {
     if (month != null) queryParams['month'] = month.toString();
     if (year != null) queryParams['year'] = year.toString();
 
-    final uri = Uri.parse(ApiConstants.budgets).replace(queryParameters: queryParams);
+    final uri = Uri.parse(ApiConstants.budgets)
+        .replace(queryParameters: queryParams);
 
-    final response = await http.get(
+    final response = await ApiClient.shared.get(
       uri,
       headers: ApiHeaders.auth(token),
     );
@@ -27,7 +29,9 @@ class BudgetApiService {
           .map((i) => BudgetModel.fromJson(i))
           .toList();
     } else {
-      throw Exception(resData['message'] ?? 'Không thể tải danh sách ngân sách');
+      throw Exception(
+        resData['message'] ?? 'Không thể tải danh sách ngân sách',
+      );
     }
   }
 
@@ -38,7 +42,7 @@ class BudgetApiService {
     required int month,
     required int year,
   }) async {
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.budgets),
       headers: ApiHeaders.auth(token),
       body: jsonEncode({
@@ -58,7 +62,7 @@ class BudgetApiService {
   }
 
   static Future<void> deleteBudget(String token, String id) async {
-    final response = await http.delete(
+    final response = await ApiClient.shared.delete(
       Uri.parse('${ApiConstants.budgets}/$id'),
       headers: ApiHeaders.auth(token),
     );

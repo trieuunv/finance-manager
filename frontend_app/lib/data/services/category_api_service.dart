@@ -1,12 +1,13 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+
+import '../../core/network/api_client.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/network/api_headers.dart';
 import '../models/category_model.dart';
 
 class CategoryApiService {
   static Future<List<CategoryModel>> getCategories(String token) async {
-    final response = await http.get(
+    final response = await ApiClient.shared.get(
       Uri.parse(ApiConstants.categories),
       headers: ApiHeaders.auth(token),
     );
@@ -29,7 +30,7 @@ class CategoryApiService {
     required String type,
     String? parentId,
   }) async {
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.categories),
       headers: ApiHeaders.auth(token),
       body: jsonEncode({
@@ -50,7 +51,7 @@ class CategoryApiService {
   }
 
   static Future<void> deleteCategory(String token, String id) async {
-    final response = await http.delete(
+    final response = await ApiClient.shared.delete(
       Uri.parse('${ApiConstants.categories}/$id'),
       headers: ApiHeaders.auth(token),
     );

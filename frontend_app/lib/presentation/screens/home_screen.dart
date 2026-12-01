@@ -10,6 +10,9 @@ import '../tabs/wallets_tab.dart';
 import '../widgets/add_transaction_modal.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
+import 'security_screen.dart';
+import '../../core/network/api_client.dart';
+import '../../core/services/amount_privacy.dart';
 
 class HomeScreen extends StatefulWidget {
   final UserModel user;
@@ -26,9 +29,18 @@ class _HomeScreenState extends State<HomeScreen> {
   Key _tabKey = UniqueKey();
 
   Future<void> _handleLogout(BuildContext context) async {
-    await StorageService.clearAuthData();
+    final revoked = await ApiClient.shared.logout();
     if (!context.mounted) return;
 
+    if (!revoked) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Đã đăng xuất trên thiết bị. Khi có mạng, hãy thu hồi phiên này trong mục Bảo mật.',
+          ),
+        ),
+      );
+    }
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -53,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final amountsHidden = AmountPrivacy.watch(context);
     final List<Widget> tabs = [
       DashboardTab(
         key: _tabKey,
@@ -75,6 +88,19 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: const Color(0xFF1E293B),
         elevation: 2,
         actions: [
+          IconButton(
+            icon: Icon(amountsHidden ? Icons.visibility_off : Icons.visibility),
+            tooltip: 'Hiện/ẩn số tiền',
+            onPressed: () => AmountPrivacy.setHidden(!amountsHidden),
+          ),
+          IconButton(
+            icon: const Icon(Icons.security),
+            tooltip: 'Bảo mật và thiết bị',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SecurityScreen()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.person_outline),
             tooltip: 'Hồ sơ cá nhân',

@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+
+import '../../core/network/api_client.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/network/api_headers.dart';
 import '../models/wallet_model.dart';
@@ -13,7 +14,7 @@ class WalletFetchResult {
 
 class WalletApiService {
   static Future<WalletFetchResult> getWallets(String token) async {
-    final response = await http.get(
+    final response = await ApiClient.shared.get(
       Uri.parse(ApiConstants.wallets),
       headers: ApiHeaders.auth(token),
     );
@@ -38,7 +39,7 @@ class WalletApiService {
     required String currency,
     bool isExcludedFromTotal = false,
   }) async {
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.wallets),
       headers: ApiHeaders.auth(token),
       body: jsonEncode({
@@ -70,9 +71,11 @@ class WalletApiService {
     if (name != null) body['name'] = name;
     if (type != null) body['type'] = type;
     if (balance != null) body['balance'] = balance;
-    if (isExcludedFromTotal != null) body['isExcludedFromTotal'] = isExcludedFromTotal;
+    if (isExcludedFromTotal != null) {
+      body['isExcludedFromTotal'] = isExcludedFromTotal;
+    }
 
-    final response = await http.patch(
+    final response = await ApiClient.shared.patch(
       Uri.parse('${ApiConstants.wallets}/$walletId'),
       headers: ApiHeaders.auth(token),
       body: jsonEncode(body),
@@ -87,7 +90,7 @@ class WalletApiService {
   }
 
   static Future<void> deleteWallet(String token, String walletId) async {
-    final response = await http.delete(
+    final response = await ApiClient.shared.delete(
       Uri.parse('${ApiConstants.wallets}/$walletId'),
       headers: ApiHeaders.auth(token),
     );
@@ -105,7 +108,7 @@ class WalletApiService {
     required double amount,
     String? note,
   }) async {
-    final response = await http.post(
+    final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.walletTransfer),
       headers: ApiHeaders.auth(token),
       body: jsonEncode({

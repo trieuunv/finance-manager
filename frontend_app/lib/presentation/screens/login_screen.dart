@@ -7,6 +7,8 @@ import '../../data/services/auth_api_service.dart';
 import 'register_screen.dart';
 import 'forgot_password_screen.dart';
 import 'home_screen.dart';
+import 'two_factor_screen.dart';
+import '../../data/models/auth_response.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -29,6 +31,37 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  Future<void> _finishLogin(AuthResponse response) async {
+    if (!mounted) return;
+    if (response.requiresTwoFactor) {
+      if (!mounted) return;
+      final verified = await Navigator.push<AuthResponse>(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              TwoFactorScreen(challengeToken: response.challengeToken!),
+        ),
+      );
+      if (verified == null) return;
+      response = verified;
+    }
+    if (!mounted) return;
+    if (response.accessToken == null || response.user == null) {
+      throw StateError('Incomplete sign-in');
+    }
+    await StorageService.saveSession(
+      response.accessToken!,
+      response.refreshToken,
+    );
+    await StorageService.saveUser(response.user!);
+    _passwordController.clear();
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => HomeScreen(user: response.user!)),
+    );
+  }
+
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -40,23 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passwordController.text,
       );
 
-      if (response.accessToken != null && response.user != null) {
-        await StorageService.saveToken(response.accessToken!);
-        await StorageService.saveUser(response.user!);
-
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(response.message),
-            backgroundColor: Colors.green,
-          ),
-        );
-
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => HomeScreen(user: response.user!)),
-        );
-      }
+      await _finishLogin(response);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -74,13 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
     try {
       final response = await AuthApiService.appleLogin();
-      await StorageService.saveToken(response.accessToken!);
-      await StorageService.saveUser(response.user!);
-      if (!mounted) return;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => HomeScreen(user: response.user!)),
-      );
+      await _finishLogin(response);
     } on SignInWithAppleAuthorizationException catch (e) {
       if (mounted && e.code != AuthorizationErrorCode.canceled) {
         ScaffoldMessenger.of(context)
