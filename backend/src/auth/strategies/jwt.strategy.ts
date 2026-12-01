@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 
 export interface JwtPayload {
   sub: string;
+  version?: number;
   email: string;
 }
 
@@ -27,6 +28,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       where: { id: payload.sub },
       select: {
         id: true,
+        sessionVersion: true,
+        emailVerified: true,
         email: true,
         fullName: true,
         baseCurrency: true,
@@ -34,8 +37,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       },
     });
 
-    if (!user) {
-      throw new UnauthorizedException('Người dùng không tồn tại hoặc phiên đăng nhập đã hết hạn');
+    if (!user || user.sessionVersion !== (payload.version ?? 0)) {
+      throw new UnauthorizedException(
+        'Người dùng không tồn tại hoặc phiên đăng nhập đã hết hạn',
+      );
     }
 
     return user;

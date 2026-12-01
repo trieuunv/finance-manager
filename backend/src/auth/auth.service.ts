@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -11,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { AccountService, profileSelect } from './account.service';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 
 @Injectable()
@@ -18,6 +18,7 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private accounts: AccountService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -26,7 +27,9 @@ export class AuthService {
     });
 
     if (existingUser) {
-      throw new ConflictException('Email này đã được sử dụng. Vui lòng chọn email khác hoặc đăng nhập.');
+      throw new ConflictException(
+        'Email này đã được sử dụng. Vui lòng chọn email khác hoặc đăng nhập.',
+      );
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
@@ -47,15 +50,11 @@ export class AuthService {
         },
       },
       select: {
-        id: true,
-        email: true,
-        fullName: true,
-        baseCurrency: true,
-        createdAt: true,
+        ...profileSelect,
       },
     });
 
-    const token = this.generateToken(user.id, user.email);
+    const token = this.generateToken(user.id, user.email, 0);
 
     return {
       message: 'Đăng ký tài khoản thành công',
@@ -69,7 +68,7 @@ export class AuthService {
       where: { email: dto.email.toLowerCase() },
     });
 
-    if (!user) {
+    if (!user || !user.password) {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
@@ -78,9 +77,18 @@ export class AuthService {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
-    const token = this.generateToken(user.id, user.email);
+    const token = this.generateToken(user.id, user.email, user.sessionVersion);
 
-    const { password, ...userWithoutPassword } = user;
+    const userWithoutPassword = {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      baseCurrency: user.baseCurrency,
+      language: user.language,
+      avatarUrl: user.avatarUrl,
+      emailVerified: user.emailVerified,
+      createdAt: user.createdAt,
+    };
 
     return {
       message: 'Đăng nhập thành công',
@@ -90,81 +98,18 @@ export class AuthService {
   }
 
   async forgotPassword(dto: ForgotPasswordDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email.toLowerCase() },
-    });
-
-    if (!user) {
-      // Để bảo mật, không tiết lộ email có tồn tại hay không
-      return {
-        message: 'Nếu email tồn tại trong hệ thống, mã xác nhận sẽ được gửi tới bạn.',
-        resetToken: null,
-      };
-    }
-
-    // Tạo mã token 6 chữ số làm Reset Code
-    const resetToken = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // Hết hạn sau 15 phút
-
-    // Lưu hoặc cập nhật token vào database
-    await this.prisma.passwordReset.create({
-      data: {
-        email: user.email,
-        token: resetToken,
-        expiresAt,
-      },
-    });
-
-    return {
-      message: 'Mã xác thực khôi phục mật khẩu đã được khởi tạo.',
-      resetToken, // Trả về token trực tiếp (Phục vụ việc test/sử dụng ở Client khi chưa tích hợp Mailer)
-    };
+    return this.accounts.forgotPassword(dto.email);
   }
 
   async resetPassword(dto: ResetPasswordDto) {
-    const resetRecord = await this.prisma.passwordReset.findFirst({
-      where: {
-        token: dto.token,
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
-
-    if (!resetRecord) {
-      throw new BadRequestException('Mã khôi phục mật khẩu không hợp lệ');
-    }
-
-    if (new Date() > resetRecord.expiresAt) {
-      throw new BadRequestException('Mã khôi phục mật khẩu đã hết hạn');
-    }
-
-    const hashedPassword = await bcrypt.hash(dto.newPassword, 10);
-
-    await this.prisma.user.update({
-      where: { email: resetRecord.email },
-      data: { password: hashedPassword },
-    });
-
-    // Xóa các reset token cũ của email này
-    await this.prisma.passwordReset.deleteMany({
-      where: { email: resetRecord.email },
-    });
-
-    return {
-      message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập với mật khẩu mới.',
-    };
+    return this.accounts.resetPassword(dto);
   }
 
   async getMe(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
-        id: true,
-        email: true,
-        fullName: true,
-        baseCurrency: true,
-        createdAt: true,
+        ...profileSelect,
         wallets: true,
       },
     });
@@ -176,9 +121,14 @@ export class AuthService {
     return user;
   }
 
-  private generateToken(userId: string, email: string): string {
+  private generateToken(
+    userId: string,
+    email: string,
+    version: number,
+  ): string {
     return this.jwtService.sign({
       sub: userId,
+      version,
       email,
     });
   }

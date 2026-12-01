@@ -1,4 +1,7 @@
 class UserModel {
+  final String? avatarUrl;
+  final bool emailVerified;
+  final String language;
   final String id;
   final String email;
   final String fullName;
@@ -6,6 +9,9 @@ class UserModel {
   final String? createdAt;
 
   UserModel({
+    this.avatarUrl,
+    this.emailVerified = false,
+    this.language = 'vi',
     required this.id,
     required this.email,
     required this.fullName,
@@ -15,6 +21,9 @@ class UserModel {
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
+      avatarUrl: json['avatarUrl'],
+      emailVerified: json['emailVerified'] ?? false,
+      language: json['language'] ?? 'vi',
       id: json['id'] ?? '',
       email: json['email'] ?? '',
       fullName: json['fullName'] ?? '',
@@ -25,6 +34,9 @@ class UserModel {
 
   Map<String, dynamic> toJson() {
     return {
+      'avatarUrl': avatarUrl,
+      'emailVerified': emailVerified,
+      'language': language,
       'id': id,
       'email': email,
       'fullName': fullName,
