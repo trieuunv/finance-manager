@@ -85,7 +85,7 @@ jobs:
           if [ "$result" -ne 0 ]; then
             while IFS= read -r diagnostic; do
               case "$diagnostic" in
-                *" error - "*) printf '::error::%s\n' "$diagnostic" ;;
+                *" error • "*|*" warning • "*) printf '::error::%s\n' "$diagnostic" ;;
               esac
             done < "$RUNNER_TEMP/flutter-analyze.txt"
           fi

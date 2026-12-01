@@ -205,10 +205,14 @@ try {
 
   stage = 'migration compatibility against existing populated accounts';
   await app.close(); app = null;
+  await database.$executeRawUnsafe('DROP TABLE "notification_deliveries", "notification_devices", "notification_events", "notification_reminders", "notification_settings" CASCADE');
+  await database.$executeRawUnsafe('DROP TYPE "NotificationCategory"');
   await database.$executeRawUnsafe('DROP TABLE "session_refresh_tokens", "auth_sessions", "two_factor_challenges", "two_factor_recovery_codes" CASCADE');
   await database.$executeRawUnsafe('ALTER TABLE "users" DROP COLUMN "twoFactorEnabled", DROP COLUMN "twoFactorSecret", DROP COLUMN "pendingTwoFactorSecret", DROP COLUMN "pendingTwoFactorSessionId", DROP COLUMN "pendingTwoFactorExpiresAt", DROP COLUMN "lastTotpStep", DROP COLUMN "mfaFailedAttempts", DROP COLUMN "mfaLockedUntil"');
   const migration = await readFile('prisma/migrations/20261201010000_security_sessions_mfa/migration.sql', 'utf8');
   for (const statement of migration.split(';').map(v => v.trim()).filter(Boolean)) await database.$executeRawUnsafe(statement);
+  const notificationsMigration = await readFile('prisma/migrations/20261202000000_notifications/migration.sql', 'utf8');
+  for (const statement of notificationsMigration.split(';').map(v => v.trim()).filter(Boolean)) await database.$executeRawUnsafe(statement);
   assert.equal((await database.user.findUniqueOrThrow({ where: { id: owner.id } })).twoFactorEnabled, false);
   prismaCommand(['migrate', 'diff', '--from-schema-datasource', 'prisma/schema.prisma', '--to-schema-datamodel', 'prisma/schema.prisma', '--exit-code']);
   console.log('PASS security migration preserves existing accounts and matches the Prisma schema');
