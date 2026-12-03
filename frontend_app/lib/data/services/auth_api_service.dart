@@ -113,6 +113,30 @@ class AuthApiService {
     return result;
   }
 
+  static Future<AuthResponse> googleLogin(String idToken) async {
+    final response = await ApiClient.shared.post(
+      Uri.parse('${ApiConstants.baseUrl}/auth/google'),
+      headers: ApiHeaders.json,
+      body: jsonEncode({'idToken': idToken}),
+    );
+    final result = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      throw Exception(_extractErrorMessage(result));
+    }
+    return AuthResponse.fromJson(result);
+  }
+
+  static Future<void> linkGoogle(String idToken, String currentPassword) async {
+    await accountRequest('google/link', {
+      'idToken': idToken,
+      'currentPassword': currentPassword,
+    });
+  }
+
+  static Future<void> unlinkGoogle(String currentPassword) async {
+    await accountRequest('google/unlink', {'currentPassword': currentPassword});
+  }
+
   static Future<AuthResponse> appleLogin({String? linkPassword}) async {
     final challenge = await ApiClient.shared.post(
       Uri.parse('${ApiConstants.baseUrl}/auth/apple/challenge'),

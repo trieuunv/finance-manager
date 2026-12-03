@@ -89,7 +89,7 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
         SizedBox(height: 16),
         Text(
           context.tr(
-            'Mã khôi phục chỉ dùng được một lần và luôn cần đăng nhập bằng mật khẩu hoặc Apple trước. Khôi phục mật khẩu qua email không tắt xác thực hai bước.',
+            'Mã khôi phục chỉ dùng được một lần và luôn cần đăng nhập bằng mật khẩu, Google hoặc Apple trước. Khôi phục mật khẩu qua email không tắt xác thực hai bước.',
           ),
         ),
       ],

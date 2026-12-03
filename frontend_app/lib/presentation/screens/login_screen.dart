@@ -15,6 +15,7 @@ import '../../core/services/app_preferences.dart';
 import 'two_factor_screen.dart';
 import '../../data/models/auth_response.dart';
 import '../../core/notifications/notification_coordinator.dart';
+import '../widgets/google_sign_in_button.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -120,6 +121,25 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(errorMessage(context, e))));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _handleGoogleLogin(String idToken) async {
+    if (mounted) setState(() => _isLoading = true);
+    try {
+      final response = await AuthApiService.googleLogin(idToken);
+      await _finishLogin(response);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage(context, e)),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -343,6 +363,19 @@ class _LoginScreenState extends State<LoginScreen> {
                                 if (!_isLoading) _handleAppleLogin();
                               },
                             ),
+                          GoogleSignInButton(
+                            busy: _isLoading,
+                            onIdToken: _handleGoogleLogin,
+                            onError: (error) {
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(errorMessage(context, error)),
+                                  backgroundColor: Colors.redAccent,
+                                ),
+                              );
+                            },
+                          ),
                           SizedBox(height: 16),
                           // Switch to Register
                           Wrap(

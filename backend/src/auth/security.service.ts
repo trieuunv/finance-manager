@@ -256,13 +256,13 @@ export class SecurityService {
           id: sessionId,
           userId: user.id,
           revokedAt: null,
-          authMethod: 'apple',
+          authMethod: { in: ['apple', 'google'] },
           createdAt: { gt: new Date(Date.now() - 5 * 60_000) },
         },
       });
       if (!session)
         throw new UnauthorizedException(
-          'Vui lòng đăng nhập lại bằng Apple trước khi thay đổi bảo mật',
+          'Vui lòng đăng nhập lại bằng tài khoản Google hoặc Apple trước khi thay đổi bảo mật',
         );
     }
   }

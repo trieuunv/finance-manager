@@ -149,7 +149,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
             ),
           Text(
             context.tr(
-              'Nhập mật khẩu hiện tại để thay đổi bảo mật. Với tài khoản chỉ dùng Apple, hãy đăng nhập lại bằng Apple trong vòng 5 phút trước khi thay đổi.',
+              'Nhập mật khẩu hiện tại để thay đổi bảo mật. Với tài khoản chỉ dùng Google hoặc Apple, hãy đăng nhập lại bằng tài khoản đó trong vòng 5 phút trước khi thay đổi.',
             ),
           ),
           SizedBox(height: 12),
