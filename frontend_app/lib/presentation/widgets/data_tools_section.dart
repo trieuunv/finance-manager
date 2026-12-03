@@ -14,15 +14,18 @@ import '../../core/constants/api_constants.dart';
 import '../../core/network/api_headers.dart';
 import '../../core/services/storage_service.dart';
 import '../../data/services/auth_api_service.dart';
+import 'google_sign_in_button.dart';
 
 class DataToolsSection extends StatefulWidget {
   final String email;
   final bool appleLinked;
+  final bool googleLinked;
   final VoidCallback onDeleted;
   const DataToolsSection({
     super.key,
     required this.email,
     required this.appleLinked,
+    required this.googleLinked,
     required this.onDeleted,
   });
 
@@ -414,6 +417,7 @@ class _DataToolsSectionState extends State<DataToolsSection> {
   Future<void> _deleteAccount() async {
     final email = TextEditingController();
     final password = TextEditingController();
+    String? googleIdToken;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -432,6 +436,11 @@ class _DataToolsSectionState extends State<DataToolsSection> {
                 labelText: context.tr('Nhập email tài khoản'),
               ),
             ),
+            if (widget.googleLinked && GoogleSignInButton.isPlatformSupported)
+              GoogleSignInButton(
+                onIdToken: (token) async => googleIdToken = token,
+                onError: (error) => _notice(errorMessage(context, error)),
+              ),
             TextField(
               controller: password,
               obscureText: true,
@@ -468,11 +477,17 @@ class _DataToolsSectionState extends State<DataToolsSection> {
         ? {'currentPassword': password.text}
         : (widget.appleLinked
               ? await AuthApiService.appleDeletionProof()
+              : widget.googleLinked && googleIdToken != null
+              ? {'googleIdToken': googleIdToken!}
               : <String, String>{});
     if (proof.isEmpty) {
       email.dispose();
       password.dispose();
-      throw Exception('Nhập mật khẩu hiện tại để xác minh');
+      throw Exception(
+        widget.googleLinked
+            ? 'Hãy đăng nhập Google hoặc nhập mật khẩu để xác minh'
+            : 'Nhập mật khẩu hiện tại để xác minh',
+      );
     }
     await _request(
       'account',
