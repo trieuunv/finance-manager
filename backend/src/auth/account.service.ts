@@ -33,6 +33,7 @@ export const profileSelect = {
   avatarUrl: true,
   baseCurrency: true,
   language: true,
+  onboardingCompleted: true,
   emailVerified: true,
   createdAt: true,
 } as const;

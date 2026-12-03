@@ -1,3 +1,5 @@
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
 import '../../core/services/amount_privacy.dart';
 
 import 'package:flutter/material.dart';
@@ -29,6 +31,13 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
   bool _isLoading = false;
 
   @override
+  void dispose() {
+    _amountController.dispose();
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
     if (widget.wallets.length >= 2) {
@@ -40,16 +49,12 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
   }
 
   Future<void> _handleTransfer() async {
-    final amount =
-        double.tryParse(
-          _amountController.text.replaceAll('.', '').replaceAll(',', ''),
-        ) ??
-        0;
+    final amount = context.parseAmount(_amountController.text);
 
     if (_fromWallet == null || _toWallet == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vui lòng chọn ví nguồn và ví đích'),
+        SnackBar(
+          content: Text(context.tr('Vui lòng chọn ví nguồn và ví đích')),
           backgroundColor: Colors.orange,
         ),
       );
@@ -58,18 +63,18 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
 
     if (_fromWallet!.id == _toWallet!.id) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Ví nguồn và ví đích phải khác nhau'),
+        SnackBar(
+          content: Text(context.tr('Ví nguồn và ví đích phải khác nhau')),
           backgroundColor: Colors.orange,
         ),
       );
       return;
     }
 
-    if (amount <= 0) {
+    if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vui lòng nhập số tiền hợp lệ (> 0)'),
+        SnackBar(
+          content: Text(context.tr('Vui lòng nhập số tiền hợp lệ (> 0)')),
           backgroundColor: Colors.orange,
         ),
       );
@@ -78,8 +83,8 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
 
     if (_fromWallet!.balance < amount) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Số dư trong ví nguồn không đủ'),
+        SnackBar(
+          content: Text(context.tr('Số dư trong ví nguồn không đủ')),
           backgroundColor: Colors.red,
         ),
       );
@@ -87,10 +92,9 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
     }
 
     setState(() => _isLoading = true);
-    final token = await StorageService.getToken();
-    if (token == null) return;
-
     try {
+      final token = await StorageService.getToken();
+      if (token == null) throw const AppFailure(FailureKind.authentication);
       await WalletApiService.transfer(
         token: token,
         fromWalletId: _fromWallet!.id,
@@ -103,8 +107,8 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
       Navigator.pop(context);
       widget.onTransferSuccess();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Chuyển tiền giữa các ví thành công!'),
+        SnackBar(
+          content: Text(context.tr('Chuyển tiền giữa các ví thành công!')),
           backgroundColor: Colors.green,
         ),
       );
@@ -113,7 +117,7 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
         setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
+            content: Text(errorMessage(context, e)),
             backgroundColor: Colors.red,
           ),
         );
@@ -125,15 +129,18 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
   Widget build(BuildContext context) {
     AmountPrivacy.watch(context);
     return AlertDialog(
-      backgroundColor: const Color(0xFF1E293B),
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Row(
+      title: Wrap(
         children: [
-          Icon(Icons.swap_horiz, color: Color(0xFF38BDF8)),
+          Icon(Icons.swap_horiz, color: Theme.of(context).colorScheme.primary),
           SizedBox(width: 8),
           Text(
-            'Chuyển Tiền Nội Bộ',
-            style: TextStyle(color: Colors.white, fontSize: 18),
+            context.tr('Chuyển Tiền Nội Bộ'),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
+              fontSize: 18,
+            ),
           ),
         ],
       ),
@@ -143,18 +150,22 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // From Wallet Dropdown
-            const Text(
-              'Ví Nguồn (Trừ tiền)',
-              style: TextStyle(color: Colors.grey, fontSize: 13),
+            Text(
+              context.tr('Ví Nguồn (Trừ tiền)'),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 13,
+              ),
             ),
-            const SizedBox(height: 4),
+            SizedBox(height: 4),
             DropdownButtonFormField<WalletModel>(
+              isExpanded: true,
               initialValue: _fromWallet,
-              dropdownColor: const Color(0xFF0F172A),
-              style: const TextStyle(color: Colors.white),
+              dropdownColor: Theme.of(context).colorScheme.surface,
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
               decoration: InputDecoration(
                 filled: true,
-                fillColor: const Color(0xFF0F172A),
+                fillColor: Theme.of(context).colorScheme.surface,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -165,28 +176,32 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
                     (w) => DropdownMenuItem(
                       value: w,
                       child: Text(
-                        '${w.name} (${AmountPrivacy.format(NumberFormat('#,###', 'vi_VN'), w.balance)})',
+                        '${w.name} (${AmountPrivacy.format(NumberFormat('#,##0.##', context.formatLocale), w.balance)})',
                       ),
                     ),
                   )
                   .toList(),
               onChanged: (val) => setState(() => _fromWallet = val),
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: 12),
 
             // To Wallet Dropdown
-            const Text(
-              'Ví Đích (Cộng tiền)',
-              style: TextStyle(color: Colors.grey, fontSize: 13),
+            Text(
+              context.tr('Ví Đích (Cộng tiền)'),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 13,
+              ),
             ),
-            const SizedBox(height: 4),
+            SizedBox(height: 4),
             DropdownButtonFormField<WalletModel>(
+              isExpanded: true,
               initialValue: _toWallet,
-              dropdownColor: const Color(0xFF0F172A),
-              style: const TextStyle(color: Colors.white),
+              dropdownColor: Theme.of(context).colorScheme.surface,
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
               decoration: InputDecoration(
                 filled: true,
-                fillColor: const Color(0xFF0F172A),
+                fillColor: Theme.of(context).colorScheme.surface,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -197,43 +212,51 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
                     (w) => DropdownMenuItem(
                       value: w,
                       child: Text(
-                        '${w.name} (${AmountPrivacy.format(NumberFormat('#,###', 'vi_VN'), w.balance)})',
+                        '${w.name} (${AmountPrivacy.format(NumberFormat('#,##0.##', context.formatLocale), w.balance)})',
                       ),
                     ),
                   )
                   .toList(),
               onChanged: (val) => setState(() => _toWallet = val),
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: 12),
 
             // Amount
             TextField(
               controller: _amountController,
               obscureText: AmountPrivacy.hidden.value,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(color: Colors.white),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
               decoration: InputDecoration(
-                labelText: 'Số tiền chuyển (VND)',
-                labelStyle: const TextStyle(color: Colors.grey),
+                labelText: context.tr('Số tiền'),
+                suffixText: _fromWallet?.currency,
+                helperText: context.amountHint,
+                labelStyle: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
                 filled: true,
-                fillColor: const Color(0xFF0F172A),
+                fillColor: Theme.of(context).colorScheme.surface,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: 12),
 
             // Note
             TextField(
               controller: _noteController,
-              style: const TextStyle(color: Colors.white),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
               decoration: InputDecoration(
-                labelText: 'Ghi chú (Không bắt buộc)',
-                labelStyle: const TextStyle(color: Colors.grey),
+                labelText: context.tr('Ghi chú (Không bắt buộc)'),
+                labelStyle: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
                 filled: true,
-                fillColor: const Color(0xFF0F172A),
+                fillColor: Theme.of(context).colorScheme.surface,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -246,29 +269,34 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
+          child: Text(
+            context.tr('Hủy'),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF0EA5E9),
+            backgroundColor: Theme.of(context).colorScheme.primaryContainer,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
           ),
           onPressed: _isLoading ? null : _handleTransfer,
           child: _isLoading
-              ? const SizedBox(
+              ? SizedBox(
                   width: 20,
                   height: 20,
                   child: CircularProgressIndicator(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onSurface,
                     strokeWidth: 2,
                   ),
                 )
-              : const Text(
-                  'Chuyển tiền',
+              : Text(
+                  context.tr('Chuyển tiền'),
                   style: TextStyle(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onSurface,
                     fontWeight: FontWeight.bold,
                   ),
                 ),

@@ -19,6 +19,7 @@ import { RecurringTransactionsModule } from './recurring-transactions/recurring-
 import { OcrModule } from './ocr/ocr.module';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { SplitBillsModule } from './split-bills/split-bills.module';
+import { GroupsModule } from './groups/groups.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { SplitBillsModule } from './split-bills/split-bills.module';
     RecurringTransactionsModule,
     OcrModule,
     SplitBillsModule,
+    GroupsModule,
     NotificationsModule,
     DataModule,
   ],

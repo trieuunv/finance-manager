@@ -1,10 +1,14 @@
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
+
+import '../../core/network/api_client.dart';
 
 import '../../core/constants/api_constants.dart';
 import '../../core/network/api_headers.dart';
@@ -49,18 +53,22 @@ class _DataToolsSectionState extends State<DataToolsSection> {
     Map<String, String>? query,
   }) async {
     final token = await StorageService.getToken();
-    if (token == null) throw Exception('Vui lòng đăng nhập lại');
+    if (token == null) throw const AppFailure(FailureKind.authentication);
     final uri = Uri.parse('${ApiConstants.baseUrl}/data/$route')
         .replace(queryParameters: query);
     final headers = ApiHeaders.auth(token);
     final response = switch (method) {
-      'POST' => await http.post(uri, headers: headers, body: jsonEncode(body)),
-      'DELETE' => await http.delete(
+      'POST' => await ApiClient.shared.post(
         uri,
         headers: headers,
         body: jsonEncode(body),
       ),
-      _ => await http.get(uri, headers: headers),
+      'DELETE' => await ApiClient.shared.delete(
+        uri,
+        headers: headers,
+        body: jsonEncode(body),
+      ),
+      _ => await ApiClient.shared.get(uri, headers: headers),
     };
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -84,7 +92,7 @@ class _DataToolsSectionState extends State<DataToolsSection> {
       await action();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+        setState(() => _error = errorMessage(context, e));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -94,12 +102,14 @@ class _DataToolsSectionState extends State<DataToolsSection> {
   Future<void> _loadWallets() async {
     try {
       final token = await StorageService.getToken();
-      final response = await http.get(
+      final response = await ApiClient.shared.get(
         Uri.parse(ApiConstants.wallets),
         headers: ApiHeaders.auth(token!),
       );
       if (response.statusCode == 200) {
-        final list = jsonDecode(utf8.decode(response.bodyBytes)) as List;
+        final list =
+            (jsonDecode(utf8.decode(response.bodyBytes)) as Map)['data']
+                as List;
         if (mounted) {
           setState(() {
             _wallets = list.cast<Map<String, dynamic>>();
@@ -142,7 +152,7 @@ class _DataToolsSectionState extends State<DataToolsSection> {
   }
 
   Future<void> _restore() async {
-    final files = await FilePicker.pickFiles(allowedExtensions: const ['json']);
+    final files = await FilePicker.pickFiles(allowedExtensions: ['json']);
     if (files.isEmpty) return;
     final bytes = await files.first.readAsBytes();
     if (!mounted) return;
@@ -154,22 +164,24 @@ class _DataToolsSectionState extends State<DataToolsSection> {
     final strategy = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Khôi phục backup'),
-        content: const Text(
-          'Hợp nhất sẽ cập nhật bản ghi trùng ID và giữ dữ liệu khác. Thay thế sẽ xóa toàn bộ dữ liệu hiện tại trước khi phục hồi.',
+        title: Text(context.tr('Khôi phục backup')),
+        content: Text(
+          context.tr(
+            'Hợp nhất sẽ cập nhật bản ghi trùng ID và giữ dữ liệu khác. Thay thế sẽ xóa toàn bộ dữ liệu hiện tại trước khi phục hồi.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Hủy'),
+            child: Text(context.tr('Hủy')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, 'merge'),
-            child: const Text('Hợp nhất'),
+            child: Text(context.tr('Hợp nhất')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, 'replace'),
-            child: const Text('Thay thế'),
+            child: Text(context.tr('Thay thế')),
           ),
         ],
       ),
@@ -182,7 +194,9 @@ class _DataToolsSectionState extends State<DataToolsSection> {
     );
     if (mounted) {
       _notice(
-        'Đã khôi phục backup (${strategy == 'merge' ? 'hợp nhất' : 'thay thế'})',
+        context.tr('Đã khôi phục backup ({0})', [
+          strategy == 'merge' ? context.tr('hợp nhất') : context.tr('thay thế'),
+        ]),
       );
     }
   }
@@ -191,7 +205,7 @@ class _DataToolsSectionState extends State<DataToolsSection> {
     if (_walletId == null) {
       throw Exception('Tạo hoặc chọn một ví trước khi nhập CSV');
     }
-    final files = await FilePicker.pickFiles(allowedExtensions: const ['csv']);
+    final files = await FilePicker.pickFiles(allowedExtensions: ['csv']);
     if (files.isEmpty) return;
     final csv = utf8.decode(
       await files.first.readAsBytes(),
@@ -227,33 +241,35 @@ class _DataToolsSectionState extends State<DataToolsSection> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialog) => AlertDialog(
-          title: const Text('Ghép cột sao kê'),
+          title: Text(context.tr('Ghép cột sao kê')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final entry in const {
-                  'date': 'Ngày',
-                  'amount': 'Số tiền',
-                  'type': 'Loại giao dịch',
-                  'note': 'Ghi chú',
-                  'category': 'Danh mục (khớp tên trong ứng dụng)',
+                for (final entry in {
+                  'date': context.tr('Ngày'),
+                  'amount': context.tr('Số tiền'),
+                  'type': context.tr('Loại giao dịch'),
+                  'note': context.tr('Ghi chú'),
+                  'category': context.tr('Danh mục (khớp tên trong ứng dụng)'),
                 }.entries)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    padding: EdgeInsets.symmetric(vertical: 4),
                     child: DropdownButtonFormField<int?>(
                       initialValue: selected[entry.key],
                       decoration: InputDecoration(labelText: entry.value),
                       items: [
-                        const DropdownMenuItem<int?>(
+                        DropdownMenuItem<int?>(
                           value: null,
-                          child: Text('Bỏ qua'),
+                          child: Text(context.tr('Bỏ qua')),
                         ),
                         for (var i = 0; i < headers.length; i++)
                           DropdownMenuItem<int?>(
                             value: i,
                             child: Text(
-                              headers[i].isEmpty ? 'Cột ${i + 1}' : headers[i],
+                              headers[i].isEmpty
+                                  ? context.tr('Cột {0}', [i + 1])
+                                  : headers[i],
                             ),
                           ),
                       ],
@@ -263,10 +279,10 @@ class _DataToolsSectionState extends State<DataToolsSection> {
                   ),
                 DropdownButtonFormField<String>(
                   initialValue: dateFormat,
-                  decoration: const InputDecoration(
-                    labelText: 'Định dạng ngày',
+                  decoration: InputDecoration(
+                    labelText: context.tr('Định dạng ngày'),
                   ),
-                  items: const [
+                  items: [
                     DropdownMenuItem(value: 'YMD', child: Text('YYYY-MM-DD')),
                     DropdownMenuItem(value: 'DMY', child: Text('DD/MM/YYYY')),
                     DropdownMenuItem(value: 'MDY', child: Text('MM/DD/YYYY')),
@@ -275,15 +291,17 @@ class _DataToolsSectionState extends State<DataToolsSection> {
                 ),
                 DropdownButtonFormField<String>(
                   initialValue: decimalSeparator,
-                  decoration: const InputDecoration(labelText: 'Dấu thập phân'),
-                  items: const [
+                  decoration: InputDecoration(
+                    labelText: context.tr('Dấu thập phân'),
+                  ),
+                  items: [
                     DropdownMenuItem(
                       value: '.',
-                      child: Text('Dấu chấm: 1,234.56'),
+                      child: Text(context.tr('Dấu chấm: 1,234.56')),
                     ),
                     DropdownMenuItem(
                       value: ',',
-                      child: Text('Dấu phẩy: 1.234,56'),
+                      child: Text(context.tr('Dấu phẩy: 1.234,56')),
                     ),
                   ],
                   onChanged: (v) => setDialog(() => decimalSeparator = v!),
@@ -294,11 +312,11 @@ class _DataToolsSectionState extends State<DataToolsSection> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Hủy'),
+              child: Text(context.tr('Hủy')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Xem trước'),
+              child: Text(context.tr('Xem trước')),
             ),
           ],
         ),
@@ -331,27 +349,39 @@ class _DataToolsSectionState extends State<DataToolsSection> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Xem trước CSV'),
+        title: Text(context.tr('Xem trước CSV')),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Dòng hợp lệ: ${preview['validCount']} · Lỗi: ${preview['errorCount']}\nVí: ${_wallets.firstWhere((w) => w['id'] == _walletId)['name']}',
+                context.tr('Dòng hợp lệ: {0} · Lỗi: {1}\nVí: {2}', [
+                  preview['validCount'],
+                  preview['errorCount'],
+                  _wallets.firstWhere((w) => w['id'] == _walletId)['name'],
+                ]),
               ),
-              const SizedBox(height: 8),
+              SizedBox(height: 8),
               for (final row in previewRows.take(8))
                 Text(
-                  'Dòng ${row['line']}: ${row['date']} · ${row['type']} · ${row['amount']}${row['error'] == null ? '' : ' — ${row['error']}'}',
+                  context.tr('Dòng {0}: {1} · {2} · {3}{4}', [
+                    row['line'],
+                    row['date'],
+                    row['type'],
+                    row['amount'],
+                    row['error'] == null ? '' : ' — ${row['error']}',
+                  ]),
                   style: TextStyle(
                     fontSize: 12,
                     color: row['error'] == null ? null : Colors.red,
                   ),
                 ),
-              const SizedBox(height: 8),
-              const Text(
-                'Chỉ nhập khi tất cả dòng đều hợp lệ. Các dòng trùng ngày, loại, số tiền và ghi chú trong cùng ví sẽ bị bỏ qua.',
+              SizedBox(height: 8),
+              Text(
+                context.tr(
+                  'Chỉ nhập khi tất cả dòng đều hợp lệ. Các dòng trùng ngày, loại, số tiền và ghi chú trong cùng ví sẽ bị bỏ qua.',
+                ),
               ),
             ],
           ),
@@ -359,13 +389,13 @@ class _DataToolsSectionState extends State<DataToolsSection> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Hủy'),
+            child: Text(context.tr('Hủy')),
           ),
           FilledButton(
             onPressed: preview['errorCount'] == 0
                 ? () => Navigator.pop(context, true)
                 : null,
-            child: const Text('Nhập dữ liệu'),
+            child: Text(context.tr('Nhập dữ liệu')),
           ),
         ],
       ),
@@ -376,7 +406,9 @@ class _DataToolsSectionState extends State<DataToolsSection> {
       method: 'POST',
       body: request,
     );
-    if (mounted) _notice(result['message']?.toString() ?? 'Đã nhập');
+    if (mounted) {
+      _notice(result['message']?.toString() ?? context.tr('Đã nhập'));
+    }
   }
 
   Future<void> _deleteAccount() async {
@@ -385,35 +417,39 @@ class _DataToolsSectionState extends State<DataToolsSection> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Xóa tài khoản vĩnh viễn'),
+        title: Text(context.tr('Xóa tài khoản vĩnh viễn')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'Dữ liệu máy chủ sẽ bị xóa. Hãy tải backup trước nếu cần giữ lại.',
+            Text(
+              context.tr(
+                'Dữ liệu máy chủ sẽ bị xóa. Hãy tải backup trước nếu cần giữ lại.',
+              ),
             ),
             TextField(
               controller: email,
-              decoration: const InputDecoration(
-                labelText: 'Nhập email tài khoản',
+              decoration: InputDecoration(
+                labelText: context.tr('Nhập email tài khoản'),
               ),
             ),
             TextField(
               controller: password,
               obscureText: true,
-              decoration: const InputDecoration(labelText: 'Mật khẩu hiện tại'),
+              decoration: InputDecoration(
+                labelText: context.tr('Mật khẩu hiện tại'),
+              ),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Hủy'),
+            child: Text(context.tr('Hủy')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Xóa tài khoản'),
+            child: Text(context.tr('Xóa tài khoản')),
           ),
         ],
       ),
@@ -456,22 +492,21 @@ class _DataToolsSectionState extends State<DataToolsSection> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Divider(),
-      const Text(
-        'Dữ liệu & quyền riêng tư',
+      Divider(),
+      Text(
+        context.tr('Dữ liệu & quyền riêng tư'),
         style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
       ),
-      const SizedBox(height: 8),
-      if (_busy) const LinearProgressIndicator(),
-      if (_error != null)
-        Text(_error!, style: const TextStyle(color: Colors.red)),
+      SizedBox(height: 8),
+      if (_busy) LinearProgressIndicator(),
+      if (_error != null) Text(_error!, style: TextStyle(color: Colors.red)),
       DropdownButtonFormField<String?>(
         initialValue: _exportWallet,
-        decoration: const InputDecoration(labelText: 'Lọc theo ví'),
+        decoration: InputDecoration(labelText: context.tr('Lọc theo ví')),
         items: [
-          const DropdownMenuItem<String?>(
+          DropdownMenuItem<String?>(
             value: null,
-            child: Text('Tất cả ví'),
+            child: Text(context.tr('Tất cả ví')),
           ),
           ..._wallets.map(
             (w) => DropdownMenuItem<String?>(
@@ -487,17 +522,17 @@ class _DataToolsSectionState extends State<DataToolsSection> {
           Expanded(
             child: TextField(
               controller: _startDate,
-              decoration: const InputDecoration(
-                labelText: 'Từ ngày (YYYY-MM-DD)',
+              decoration: InputDecoration(
+                labelText: context.tr('Từ ngày (YYYY-MM-DD)'),
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: 12),
           Expanded(
             child: TextField(
               controller: _endDate,
-              decoration: const InputDecoration(
-                labelText: 'Đến ngày (YYYY-MM-DD)',
+              decoration: InputDecoration(
+                labelText: context.tr('Đến ngày (YYYY-MM-DD)'),
               ),
             ),
           ),
@@ -505,10 +540,10 @@ class _DataToolsSectionState extends State<DataToolsSection> {
       ),
       DropdownButtonFormField<String>(
         initialValue: _format,
-        decoration: const InputDecoration(
-          labelText: 'Định dạng xuất giao dịch',
+        decoration: InputDecoration(
+          labelText: context.tr('Định dạng xuất giao dịch'),
         ),
-        items: const [
+        items: [
           DropdownMenuItem(value: 'csv', child: Text('CSV')),
           DropdownMenuItem(value: 'xlsx', child: Text('Excel (.xlsx)')),
           DropdownMenuItem(value: 'pdf', child: Text('PDF')),
@@ -516,7 +551,7 @@ class _DataToolsSectionState extends State<DataToolsSection> {
         onChanged: _busy ? null : (v) => setState(() => _format = v!),
       ),
       _action(
-        'Tải giao dịch đã lọc',
+        context.tr('Tải giao dịch đã lọc'),
         () => _run(
           () => _download(
             'transactions/export',
@@ -536,14 +571,14 @@ class _DataToolsSectionState extends State<DataToolsSection> {
         ),
       ),
       _action(
-        'Tải toàn bộ dữ liệu cá nhân (backup JSON)',
+        context.tr('Tải toàn bộ dữ liệu cá nhân (backup JSON)'),
         () => _run(() => _download('backup', 'finance-manager-backup', 'json')),
       ),
-      _action('Khôi phục backup JSON', () => _run(_restore)),
+      _action(context.tr('Khôi phục backup JSON'), () => _run(_restore)),
       if (_wallets.isNotEmpty)
         DropdownButtonFormField<String>(
           initialValue: _walletId,
-          decoration: const InputDecoration(labelText: 'Ví để nhập CSV'),
+          decoration: InputDecoration(labelText: context.tr('Ví để nhập CSV')),
           items: _wallets
               .map(
                 (w) => DropdownMenuItem(
@@ -555,16 +590,18 @@ class _DataToolsSectionState extends State<DataToolsSection> {
           onChanged: _busy ? null : (v) => setState(() => _walletId = v),
         ),
       _action(
-        'Nhập sao kê CSV (xem trước trước khi ghi)',
+        context.tr('Nhập sao kê CSV (xem trước trước khi ghi)'),
         () => _run(_importCsv),
       ),
       _action(
-        'Xóa tài khoản và dữ liệu',
+        context.tr('Xóa tài khoản và dữ liệu'),
         () => _run(_deleteAccount),
         danger: true,
       ),
-      const Text(
-        'Xóa tài khoản cần xác nhận email và mật khẩu hiện tại. URL ảnh/biên lai bên ngoài không do ứng dụng lưu trữ sẽ không thể bị xóa từ máy chủ của họ.',
+      Text(
+        context.tr(
+          'Xóa tài khoản cần xác nhận email và mật khẩu hiện tại. URL ảnh/biên lai bên ngoài không do ứng dụng lưu trữ sẽ không thể bị xóa từ máy chủ của họ.',
+        ),
         style: TextStyle(fontSize: 12),
       ),
     ],
@@ -575,7 +612,7 @@ class _DataToolsSectionState extends State<DataToolsSection> {
     Future<void> Function() action, {
     bool danger = false,
   }) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
+    padding: EdgeInsets.symmetric(vertical: 4),
     child: OutlinedButton(
       onPressed: _busy ? null : action,
       style: danger

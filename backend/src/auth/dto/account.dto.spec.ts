@@ -14,6 +14,7 @@ describe('profile input validation', () => {
     { email: 'admin@example.com' },
     { appleSubject: 'someone' },
     { sessionVersion: 0 },
+    { onboardingCompleted: true },
     { twoFactorEnabled: false },
     { twoFactorSecret: 'attacker-secret' },
     { mfaFailedAttempts: 0 },

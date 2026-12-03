@@ -1,3 +1,6 @@
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../core/services/storage_service.dart';
@@ -29,29 +32,53 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late UserModel _user = widget.user;
   int _currentIndex = 0;
-  Key _tabKey = UniqueKey();
 
   @override
   void initState() {
     super.initState();
     final coordinator = NotificationCoordinator.shared;
     coordinator.onForegroundAlert = () {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bạn có thông báo mới.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Bạn có thông báo mới.'))),
+        );
+      }
     };
-    coordinator.onOpen = (payload) => _openNotification(payload['eventKey'] as String);
+    coordinator.onOpen = (payload) =>
+        _openNotification(payload['eventKey'] as String);
     coordinator.deliverPending();
   }
 
   Future<void> _openNotification(String key) async {
     try {
-      final target = await NotificationApiService.request('open', method: 'POST', body: {'eventKey': key}) as Map;
+      final target = await NotificationApiService.request(
+        'open',
+        method: 'POST',
+        body: {'eventKey': key},
+      ) as Map;
       if (!mounted) return;
       final category = target['category'];
-      if (category == 'ENTRY') { setState(() => _currentIndex = 0); return; }
-      if (category == 'BUDGET') { setState(() => _currentIndex = 3); return; }
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationSourceScreen(target: Map<String, dynamic>.from(target))));
+      if (category == 'ENTRY') {
+        setState(() => _currentIndex = 0);
+        return;
+      }
+      if (category == 'BUDGET') {
+        setState(() => _currentIndex = 3);
+        return;
+      }
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => NotificationSourceScreen(
+            target: Map<String, dynamic>.from(target),
+          ),
+        ),
+      );
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(errorMessage(context, e))));
+      }
     }
   }
 
@@ -62,16 +89,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (!revoked) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Đã đăng xuất trên thiết bị. Khi có mạng, hãy thu hồi phiên này trong mục Bảo mật.',
+            context.tr(
+              'Đã đăng xuất trên thiết bị. Khi có mạng, hãy thu hồi phiên này trong mục Bảo mật.',
+            ),
           ),
         ),
       );
     }
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      MaterialPageRoute(builder: (_) => LoginScreen()),
       (route) => false,
     );
   }
@@ -81,13 +110,7 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => AddTransactionModal(
-        onTransactionAdded: () {
-          setState(() {
-            _tabKey = UniqueKey();
-          });
-        },
-      ),
+      builder: (_) => AddTransactionModal(onTransactionAdded: () {}),
     );
   }
 
@@ -95,127 +118,187 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final amountsHidden = AmountPrivacy.watch(context);
     final List<Widget> tabs = [
-      DashboardTab(
-        key: _tabKey,
-        user: _user,
-        onOpenAddTransaction: _openAddTransactionModal,
-      ),
-      TransactionsTab(key: _tabKey),
-      WalletsTab(key: _tabKey),
-      BudgetsTab(key: _tabKey),
-      ReportsTab(key: _tabKey),
+      DashboardTab(user: _user, onOpenAddTransaction: _openAddTransactionModal),
+      TransactionsTab(),
+      WalletsTab(),
+      BudgetsTab(),
+      ReportsTab(),
     ];
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
-      appBar: AppBar(
-        title: const Text(
-          'Finance Manager',
-          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-        ),
-        backgroundColor: const Color(0xFF1E293B),
-        elevation: 2,
-        actions: [
-          ValueListenableBuilder<int>(valueListenable: NotificationCoordinator.shared.unread, builder: (_, count, __) => IconButton(
-            tooltip: 'Thông báo và lịch nhắc',
-            icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: const Icon(Icons.notifications_outlined)),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationsScreen(userId: _user.id))),
-          )),
-          IconButton(
-            icon: Icon(amountsHidden ? Icons.visibility_off : Icons.visibility),
-            tooltip: 'Hiện/ẩn số tiền',
-            onPressed: () => AmountPrivacy.setHidden(!amountsHidden),
-          ),
-          IconButton(
-            icon: const Icon(Icons.security),
-            tooltip: 'Bảo mật và thiết bị',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SecurityScreen()),
+    final destinations = [
+      (Icons.home_outlined, 'Trang chủ'),
+      (Icons.receipt_long_outlined, 'Giao dịch'),
+      (Icons.account_balance_wallet_outlined, 'Ví tiền'),
+      (Icons.pie_chart_outline, 'Ngân sách'),
+      (Icons.bar_chart, 'Báo cáo'),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 840;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(
+              'Finance Manager',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.person_outline),
-            tooltip: 'Hồ sơ cá nhân',
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ProfileScreen()),
-              );
-              final user = await StorageService.getUser();
-              if (mounted && user != null) {
-                setState(() {
-                  _user = user;
-                  _tabKey = UniqueKey();
-                });
-              }
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout, color: Colors.redAccent),
-            tooltip: 'Đăng xuất',
-            onPressed: () => _handleLogout(context),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: IndexedStack(index: _currentIndex, children: tabs),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _openAddTransactionModal,
-        backgroundColor: const Color(0xFF0EA5E9),
-        elevation: 4,
-        shape: const CircleBorder(),
-        child: const Icon(Icons.add, color: Colors.white, size: 30),
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-      bottomNavigationBar: BottomAppBar(
-        color: const Color(0xFF1E293B),
-        shape: const CircularNotchedRectangle(),
-        notchMargin: 8.0,
-        child: SizedBox(
-          height: 60,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _buildNavItem(0, Icons.home, 'Trang chủ'),
-              _buildNavItem(1, Icons.receipt_long, 'Giao dịch'),
-              const SizedBox(width: 40), // Gap for FAB
-              _buildNavItem(2, Icons.account_balance_wallet, 'Ví tiền'),
-              _buildNavItem(3, Icons.pie_chart_outline, 'Ngân sách'),
-              _buildNavItem(4, Icons.bar_chart, 'Báo cáo'),
+            actions: [
+              IconButton(
+                icon: Icon(
+                  amountsHidden ? Icons.visibility_off : Icons.visibility,
+                ),
+                tooltip: context.tr('Hiện/ẩn số tiền'),
+                onPressed: () => AmountPrivacy.setHidden(!amountsHidden),
+              ),
+              PopupMenuButton<String>(
+                tooltip: context.tr('Tùy chọn'),
+                onSelected: (action) async {
+                  switch (action) {
+                    case 'notifications':
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => NotificationsScreen(userId: _user.id),
+                        ),
+                      );
+                    case 'security':
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => SecurityScreen()),
+                      );
+                    case 'profile':
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => ProfileScreen()),
+                      );
+                      final user = await StorageService.getUser();
+                      if (mounted && user != null) setState(() => _user = user);
+                    case 'logout':
+                      await _handleLogout(context);
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'profile',
+                    child: Text(context.tr('Hồ sơ cá nhân')),
+                  ),
+                  PopupMenuItem(
+                    value: 'security',
+                    child: Text(context.tr('Bảo mật và thiết bị')),
+                  ),
+                  PopupMenuItem(
+                    value: 'notifications',
+                    child: Text(context.tr('Thông báo và lịch nhắc')),
+                  ),
+                  PopupMenuItem(
+                    value: 'logout',
+                    child: Text(context.tr('Đăng xuất')),
+                  ),
+                ],
+              ),
             ],
           ),
-        ),
-      ),
+          body: SafeArea(
+            child: Row(
+              children: [
+                if (wide)
+                  NavigationRail(
+                    extended: constraints.maxWidth >= 1200,
+                    scrollable: true,
+                    selectedIndex: _currentIndex,
+                    onDestinationSelected: (index) =>
+                        setState(() => _currentIndex = index),
+                    destinations: destinations
+                        .map(
+                          (item) => NavigationRailDestination(
+                            icon: Icon(item.$1),
+                            label: Text(context.tr(item.$2)),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: 1100),
+                      child: IndexedStack(index: _currentIndex, children: tabs),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          floatingActionButton: FloatingActionButton(
+            tooltip: context.tr('Thêm giao dịch'),
+            onPressed: _openAddTransactionModal,
+            child: Icon(Icons.add),
+          ),
+          bottomNavigationBar: wide
+              ? null
+              : SafeArea(
+                  child: Material(
+                    color: Theme.of(context).colorScheme.surfaceContainer,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: List.generate(
+                          destinations.length,
+                          (index) => SizedBox(
+                            width: (constraints.maxWidth / 5).clamp(
+                              88.0,
+                              160.0,
+                            ),
+                            child: _buildNavItem(
+                              index,
+                              destinations[index].$1,
+                              context.tr(destinations[index].$2),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        );
+      },
     );
   }
 
   Widget _buildNavItem(int index, IconData icon, String label) {
     final isSelected = _currentIndex == index;
-    final color = isSelected ? const Color(0xFF38BDF8) : Colors.grey;
+    final color = isSelected
+        ? Theme.of(context).colorScheme.primary
+        : Theme.of(context).colorScheme.onSurfaceVariant;
 
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _currentIndex = index;
-        });
-      },
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 10,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-            ),
+    return Semantics(
+      selected: isSelected,
+      button: true,
+      child: InkWell(
+        onTap: () {
+          setState(() {
+            _currentIndex = index;
+          });
+        },
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: color, size: 22),
+              SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

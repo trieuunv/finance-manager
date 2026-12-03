@@ -1,3 +1,6 @@
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../data/models/auth_response.dart';
@@ -31,10 +34,14 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
         _code.text.trim(),
       );
       if (mounted) Navigator.pop(context, response);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(
-          () => _error = 'Mã không hợp lệ, đã dùng hoặc hết hạn. Sau nhiều lần sai, hãy chờ 15 phút rồi đăng nhập lại.',
+          () => _error = error is AppFailure
+              ? errorMessage(context, error)
+              : context.tr(
+                  'Mã không hợp lệ, đã dùng hoặc hết hạn. Sau nhiều lần sai, hãy chờ 15 phút rồi đăng nhập lại.',
+                ),
         );
       }
     } finally {
@@ -44,21 +51,23 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Xác thực hai bước')),
+    appBar: AppBar(title: Text(context.tr('Xác thực hai bước'))),
     body: ListView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(24),
       children: [
-        const Text(
-          'Nhập mã 6 số từ ứng dụng xác thực hoặc một mã khôi phục chưa sử dụng. Phiên xác thực có hiệu lực 5 phút.',
+        Text(
+          context.tr(
+            'Nhập mã 6 số từ ứng dụng xác thực hoặc một mã khôi phục chưa sử dụng. Phiên xác thực có hiệu lực 5 phút.',
+          ),
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: 16),
         TextField(
           controller: _code,
           enabled: !_busy,
           autocorrect: false,
           enableSuggestions: false,
-          decoration: const InputDecoration(
-            labelText: 'Mã xác thực / mã khôi phục',
+          decoration: InputDecoration(
+            labelText: context.tr('Mã xác thực / mã khôi phục'),
             border: OutlineInputBorder(),
           ),
           onSubmitted: (_) {
@@ -67,20 +76,21 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
         ),
         if (_error != null)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              _error!,
-              style: const TextStyle(color: Colors.redAccent),
-            ),
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(_error!, style: TextStyle(color: Colors.redAccent)),
           ),
-        const SizedBox(height: 16),
+        SizedBox(height: 16),
         FilledButton(
           onPressed: _busy ? null : _verify,
-          child: Text(_busy ? 'Đang xác thực…' : 'Xác thực'),
+          child: Text(
+            _busy ? context.tr('Đang xác thực…') : context.tr('Xác thực'),
+          ),
         ),
-        const SizedBox(height: 16),
-        const Text(
-          'Mã khôi phục chỉ dùng được một lần và luôn cần đăng nhập bằng mật khẩu hoặc Apple trước. Khôi phục mật khẩu qua email không tắt xác thực hai bước.',
+        SizedBox(height: 16),
+        Text(
+          context.tr(
+            'Mã khôi phục chỉ dùng được một lần và luôn cần đăng nhập bằng mật khẩu hoặc Apple trước. Khôi phục mật khẩu qua email không tắt xác thực hai bước.',
+          ),
         ),
       ],
     ),
