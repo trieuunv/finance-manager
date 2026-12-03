@@ -12,6 +12,7 @@ import '../../data/services/budget_api_service.dart';
 import '../../data/services/report_api_service.dart';
 import '../../data/services/transaction_api_service.dart';
 import '../../data/services/wallet_api_service.dart';
+import '../screens/groups_screen.dart';
 import '../widgets/add_transaction_modal.dart';
 
 class DashboardTab extends StatefulWidget {
@@ -142,6 +143,34 @@ class _DashboardTabState extends State<DashboardTab> {
                   ),
                   const SizedBox(height: 16),
 
+                  Card(
+                    color: const Color(0xFF1E293B),
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.groups_outlined,
+                        color: Color(0xFF38BDF8),
+                      ),
+                      title: const Text(
+                        'Gia đình & Nhóm',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      subtitle: const Text(
+                        'Ví chung, ngân sách và quyết toán',
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right,
+                        color: Colors.grey,
+                      ),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => GroupsScreen(userId: widget.user.id),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   // Net Worth Card (Hide/Show eye toggle)
                   Card(
                     elevation: 4,
