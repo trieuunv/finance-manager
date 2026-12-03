@@ -12,6 +12,7 @@ import '../../core/services/storage_service.dart';
 import '../../data/models/user_model.dart';
 import '../../data/services/auth_api_service.dart';
 import '../widgets/data_tools_section.dart';
+import '../widgets/google_sign_in_button.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -27,6 +28,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _currentPassword = TextEditingController();
   final _newPassword = TextEditingController();
   bool _appleLinked = false;
+  bool _googleLinked = false;
   bool _hasPassword = true;
   UserModel? _user;
   String _currency = 'VND';
@@ -48,6 +50,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final methods = await AuthApiService.signInMethods();
       if (!mounted) return;
       _appleLinked = methods['apple'] == true;
+      _googleLinked = methods['google'] == true;
       _hasPassword = methods['password'] == true;
       _user = user;
       _name.text = user.fullName;
@@ -273,7 +276,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if (!_hasPassword)
             Text(
               context.tr(
-                'Để tạo mật khẩu và có thể gỡ Apple, hãy dùng Quên mật khẩu với email của bạn.',
+                'Để tạo mật khẩu và gỡ Google hoặc Apple, hãy dùng Quên mật khẩu với email của bạn.',
               ),
             ),
           _field(
@@ -298,6 +301,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
               });
               await _signInAgain();
             }),
+          Text(
+            _googleLinked
+                ? context.tr('Google đã liên kết')
+                : context.tr('Google chưa liên kết'),
+          ),
+          if (_hasPassword &&
+              !_googleLinked &&
+              GoogleSignInButton.isPlatformSupported)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(context.tr('Liên kết Google')),
+                GoogleSignInButton(
+                  busy: _busy,
+                  onIdToken: (idToken) async {
+                    await _run(() async {
+                      await AuthApiService.linkGoogle(
+                        idToken,
+                        _currentPassword.text,
+                      );
+                      await _signInAgain();
+                    });
+                  },
+                  onError: (error) {
+                    if (mounted) {
+                      setState(() => _error = errorMessage(context, error));
+                    }
+                  },
+                ),
+              ],
+            ),
+          if (_googleLinked && _hasPassword)
+            _button(context.tr('Gỡ liên kết Google'), () async {
+              await AuthApiService.unlinkGoogle(_currentPassword.text);
+              await _signInAgain();
+            }),
           if (_hasPassword)
             _field(
               _newPassword,
@@ -317,6 +356,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           DataToolsSection(
             email: _user!.email,
             appleLinked: _appleLinked,
+            googleLinked: _googleLinked,
             onDeleted: _signInAgain,
           ),
         ],
