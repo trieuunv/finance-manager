@@ -93,6 +93,12 @@ The notification center supports entry reminders, bill/subscription schedules, d
 
 Run the new database migration with `cd backend && npx prisma migrate deploy`. Local notifications work without Firebase. To enable push, set `FCM_ENABLED=true`, set `FCM_PROJECT_ID`, and provide Firebase Admin Application Default Credentials (for example `GOOGLE_APPLICATION_CREDENTIALS` in a server secret mount). Never commit service-account keys. For Flutter builds, pass `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, and `FIREBASE_PROJECT_ID` with `--dart-define`; web builds also need `FIREBASE_VAPID_KEY`. iOS may also need `FIREBASE_IOS_BUNDLE_ID`. Reopen the app periodically so changed schedules are reconciled across devices.
 
+## Onboarding, themes, and localization
+
+New accounts can name their first wallet, choose a base currency, and set an opening balance. Profile and onboarding offer light/dark/system themes and English/Vietnamese, with persisted device preferences, localized date/amount formats, responsive navigation, and explicit error/retry states. Financial changes refresh all mounted tabs without losing their filters.
+
+See [user experience and rollout](documents/user-experience.md) for API behavior, migration requirements, and validation. Run `npm run test:onboarding:integration` in `backend` for isolated PostgreSQL checks and `flutter test` in `frontend_app` for UI checks.
+
 ## Family / Groups
 
 Open **Trang chủ → Gia đình & Nhóm** to create a shared space. Each group has one currency, shared funds, monthly budgets, equal expense splits, settlement suggestions, partial repayments, and an activity history. Invitations appear in the recipient's app, expire after seven days, and require a verified email to view or accept. No invitation email is sent automatically.
