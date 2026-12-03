@@ -17,6 +17,8 @@ import {
 import { AccountService } from './account.service';
 import {
   AppleLoginDto,
+  GoogleLoginDto,
+  LinkGoogleDto,
   LinkAppleDto,
   UnlinkAppleDto,
   ChangeEmailDto,
@@ -163,6 +165,20 @@ export class AuthController {
     );
   }
 
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  async googleLogin(
+    @Body() dto: GoogleLoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.transport.deliver(
+      await this.accountService.googleLogin(dto, this.transport.device(req)),
+      req,
+      res,
+    );
+  }
+
   @Get('sign-in-methods')
   @UseGuards(JwtAuthGuard)
   signInMethods(@CurrentUser('id') id: string) {
@@ -174,6 +190,20 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   linkApple(@CurrentUser('id') id: string, @Body() dto: LinkAppleDto) {
     return this.accountService.linkApple(id, dto);
+  }
+
+  @Post('google/link')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  linkGoogle(@CurrentUser('id') id: string, @Body() dto: LinkGoogleDto) {
+    return this.accountService.linkGoogle(id, dto);
+  }
+
+  @Post('google/unlink')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  unlinkGoogle(@CurrentUser('id') id: string, @Body() dto: UnlinkAppleDto) {
+    return this.accountService.unlinkGoogle(id, dto.currentPassword);
   }
 
   @Post('apple/unlink')
