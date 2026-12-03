@@ -76,6 +76,7 @@ model User {
   twoFactorRecoveryCodes TwoFactorRecoveryCode[]
   sessionVersion        Int                    @default(0)
   appleSubject          String?                @unique
+  googleSubject         String?                @unique
   emailVerified         Boolean                @default(false)
   avatarUrl             String?
   onboardingCompleted   Boolean                @default(false)
