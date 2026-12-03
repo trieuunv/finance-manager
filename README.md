@@ -92,3 +92,37 @@ flutter run
 The notification center supports entry reminders, bill/subscription schedules, debt due dates, recurring transactions, and the existing 80%/100% budget thresholds. Device schedules use the selected IANA time zone and quiet hours. Lock-screen content stays generic; tapping a notification fetches its current target through the authenticated API.
 
 Run the new database migration with `cd backend && npx prisma migrate deploy`. Local notifications work without Firebase. To enable push, set `FCM_ENABLED=true`, set `FCM_PROJECT_ID`, and provide Firebase Admin Application Default Credentials (for example `GOOGLE_APPLICATION_CREDENTIALS` in a server secret mount). Never commit service-account keys. For Flutter builds, pass `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, and `FIREBASE_PROJECT_ID` with `--dart-define`; web builds also need `FIREBASE_VAPID_KEY`. iOS may also need `FIREBASE_IOS_BUNDLE_ID`. Reopen the app periodically so changed schedules are reconciled across devices.
+
+## Family / Groups
+
+Open **Trang chủ → Gia đình & Nhóm** to create a shared space. Each group has one currency, shared funds, monthly budgets, equal expense splits, settlement suggestions, partial repayments, and an activity history. Invitations appear in the recipient's app, expire after seven days, and require a verified email to view or accept. No invitation email is sent automatically.
+
+| Permission | Owner | Manager | Member |
+| --- | --- | --- | --- |
+| Read group resources; contribute; record own expenses and repayments | Yes | Yes | Yes |
+| Create shared wallets; set budgets; invite/revoke invitations | Yes | Yes | No |
+| Edit expense titles | Any | Any | Own |
+| Change roles; revoke members; transfer ownership; delete group | Yes | No | No |
+
+Group records stay separate from personal wallets, transactions, reports, and backups. Contributions record funds already deposited; common-fund expenses debit the shared wallet without creating personal debts. Out-of-pocket expenses credit the payer and debit selected participants in exact cents. Budgets include both expense types in the UTC calendar month, and show 80%/100% warnings. Contributions and repayments do not count as spending. Recording a repayment or contribution does not initiate a bank transfer or change a personal wallet. Financial entries are immutable; expense titles can be corrected with actor attribution.
+
+Members must settle their net balance before leaving. An owner can revoke access immediately while preserving historical balances; re-invite a removed debtor to let them record repayment. Owners must transfer ownership before leaving or deleting their account. Account deletion requires settled group balances and anonymizes the member's retained shared history. Only an owner may delete an entire group, and only when every member's balance and all shared wallet balances are zero.
+
+All routes below use `/api/v1/groups` and JWT authentication. Resource IDs are scoped to active group membership on each request; group data is fetched online and not stored in the personal offline queue. Refresh the group screen, or resume the app, to fetch current membership and records.
+
+| Route | Purpose |
+| --- | --- |
+| `GET/POST /` | List own groups / create group (`name`, `currency`) |
+| `GET /invitations`; `POST /invitations/:id/accept`; `DELETE /invitations/:id` | Received invitations, accept, decline |
+| `GET/DELETE /:groupId` | Group ledger / delete settled group |
+| `GET/POST /:groupId/invitations`; `DELETE /:groupId/invitations/:id` | Manage invitations (`email`) |
+| `PATCH/DELETE /:groupId/members/:id` | Set `role` (`MANAGER` or `MEMBER`) / revoke access |
+| `POST /:groupId/leave`; `POST /:groupId/transfer-ownership` | Leave / transfer (`memberId`) |
+| `POST /:groupId/wallets`; `POST /:groupId/wallets/:id/contributions` | Create (`name`) / fund (`amount`, `requestId`) |
+| `PUT /:groupId/budget` | Set budget (`month`, `year`, `limitAmount`) |
+| `POST /:groupId/expenses`; `PATCH /:groupId/expenses/:id` | Record expense / edit `title` |
+| `POST /:groupId/settlements` | Record repayment (`toMemberId`, `amount`, `requestId`) |
+
+Expense input: `title`, positive `amount` (up to two decimal places), ISO `expenseDate`, UUID `requestId`, and either a shared `walletId` or optional `memberIds` for an equal split (defaults to all active members). The authenticated member records their own payment. Retrying any financial request must reuse its UUID and payload; reusing a key with a different payload returns 409. Group writes lock the group row and commit the ledger, balance change, activity, and idempotency result together.
+
+Apply `20261203000000_family_groups` to an existing PostgreSQL installation with `cd backend && npx prisma migrate deploy`, then run `npx prisma generate`. Validation: `npm test -- --runInBand`, `npm run build && npm run test:groups:integration`, and `cd ../frontend_app && flutter test`. Integration tests create/drop a uniquely named local database, apply the actual group migration over the pre-group schema, and leave the application database untouched. They use `GROUPS_TEST_DATABASE_URL` (or `DATABASE_URL`) and a database user allowed to create temporary databases. The repository's oldest migration uses SQLite syntax; a fresh PostgreSQL installation must baseline the pre-group schema before deploying later migrations, as done by the integration fixture.
