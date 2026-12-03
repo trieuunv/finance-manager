@@ -10,6 +10,7 @@ import * as bcrypt from 'bcrypt';
 import ExcelJS from 'exceljs';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AccountService } from '../auth/account.service';
+import { groupBalances } from '../groups/group-ledger';
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
 const hash = (value: string) =>
@@ -841,6 +842,49 @@ export class DataService {
       );
     }
     await this.prisma.$transaction(async (tx) => {
+      const memberships = await tx.groupMember.findMany({
+        where: { userId },
+        orderBy: { groupId: 'asc' },
+      });
+      for (const membership of memberships) {
+        await tx.$queryRaw`SELECT id FROM family_groups WHERE id = ${membership.groupId} FOR UPDATE`;
+        const group = await tx.familyGroup.findUniqueOrThrow({
+          where: { id: membership.groupId },
+          include: {
+            members: true,
+            expenses: { include: { shares: true } },
+            settlements: true,
+          },
+        });
+        if (group.ownerId === userId)
+          throw new BadRequestException(
+            'Cần chuyển quyền sở hữu hoặc xóa nhóm trước khi xóa tài khoản',
+          );
+        const balances = groupBalances(
+          group.members.map((m) => m.id),
+          group.expenses,
+          group.settlements,
+        );
+        if (!balances.get(membership.id)!.isZero())
+          throw new BadRequestException(
+            'Cần quyết toán công nợ nhóm trước khi xóa tài khoản',
+          );
+        await tx.groupMember.update({
+          where: { id: membership.id },
+          data: {
+            name: 'Thành viên đã xóa',
+            removedAt: new Date(),
+            role: 'MEMBER',
+          },
+        });
+        await tx.groupActivity.updateMany({
+          where: { actorMemberId: membership.id },
+          data: { actorName: 'Thành viên đã xóa' },
+        });
+      }
+      await tx.groupInvitation.deleteMany({
+        where: { email: { equals: user.email, mode: 'insensitive' } },
+      });
       await this.deleteUserRecords(tx, userId);
       await tx.user.delete({ where: { id: userId } });
     });

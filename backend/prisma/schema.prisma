@@ -96,6 +96,8 @@ model User {
   resetTokens           PasswordReset[]
   syncAuditLogs         SyncAuditLog[]
   splitBills            SplitBill[]
+  ownedGroups           FamilyGroup[]
+  groupMemberships      GroupMember[]
 
   @@map("users")
 }
@@ -366,6 +368,157 @@ model SplitShare {
 
   @@index([splitBillId])
   @@map("split_shares")
+}
+
+// Group records are separate from personal wallets/reports and use the group's currency.
+model FamilyGroup {
+  id String @id @default(uuid())
+  ownerId String
+  name String
+  currency String @default("VND")
+  createdAt DateTime @default(now())
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  members GroupMember[]
+  invitations GroupInvitation[]
+  wallets SharedWallet[]
+  budgets SharedBudget[]
+  expenses GroupExpense[]
+  settlements GroupSettlement[]
+  activities GroupActivity[]
+  mutations GroupMutation[]
+  @@index([ownerId])
+  @@map("family_groups")
+}
+
+model GroupMember {
+  id String @id @default(uuid())
+  groupId String
+  userId String?
+  name String
+  role String @default("MEMBER")
+  removedAt DateTime?
+  joinedAt DateTime @default(now())
+  group FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  expenses GroupExpense[]
+  shares GroupExpenseShare[]
+  contributions GroupContribution[]
+  payments GroupSettlement[] @relation("SettlementPayer")
+  receipts GroupSettlement[] @relation("SettlementRecipient")
+  @@unique([groupId, userId])
+  @@map("group_members")
+}
+
+model GroupInvitation {
+  id String @id @default(uuid())
+  groupId String
+  email String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  group FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  @@unique([groupId, email])
+  @@index([email, expiresAt])
+  @@map("group_invitations")
+}
+
+model SharedWallet {
+  id String @id @default(uuid())
+  groupId String
+  name String
+  balance Decimal @default(0) @db.Decimal(15, 2)
+  createdAt DateTime @default(now())
+  group FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  contributions GroupContribution[]
+  expenses GroupExpense[]
+  @@index([groupId])
+  @@map("shared_wallets")
+}
+
+model GroupContribution {
+  id String @id @default(uuid())
+  walletId String
+  memberId String
+  amount Decimal @db.Decimal(15, 2)
+  createdAt DateTime @default(now())
+  wallet SharedWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  member GroupMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  @@index([walletId, createdAt])
+  @@map("group_contributions")
+}
+
+model SharedBudget {
+  id String @id @default(uuid())
+  groupId String
+  month Int
+  year Int
+  limitAmount Decimal @db.Decimal(15, 2)
+  group FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  @@unique([groupId, month, year])
+  @@map("shared_budgets")
+}
+
+model GroupExpense {
+  id String @id @default(uuid())
+  groupId String
+  payerId String
+  walletId String?
+  title String
+  amount Decimal @db.Decimal(15, 2)
+  expenseDate DateTime @default(now())
+  createdAt DateTime @default(now())
+  group FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  payer GroupMember @relation(fields: [payerId], references: [id], onDelete: Restrict)
+  wallet SharedWallet? @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  shares GroupExpenseShare[]
+  @@index([groupId, expenseDate])
+  @@map("group_expenses")
+}
+
+model GroupExpenseShare {
+  expenseId String
+  memberId String
+  amount Decimal @db.Decimal(15, 2)
+  expense GroupExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  member GroupMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  @@id([expenseId, memberId])
+  @@map("group_expense_shares")
+}
+
+model GroupSettlement {
+  id String @id @default(uuid())
+  groupId String
+  fromMemberId String
+  toMemberId String
+  amount Decimal @db.Decimal(15, 2)
+  createdAt DateTime @default(now())
+  group FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  fromMember GroupMember @relation("SettlementPayer", fields: [fromMemberId], references: [id], onDelete: Restrict)
+  toMember GroupMember @relation("SettlementRecipient", fields: [toMemberId], references: [id], onDelete: Restrict)
+  @@index([groupId, createdAt])
+  @@map("group_settlements")
+}
+
+model GroupActivity {
+  id String @id @default(uuid())
+  groupId String
+  actorMemberId String
+  actorName String
+  action String
+  resourceId String
+  createdAt DateTime @default(now())
+  group FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  @@index([groupId, createdAt])
+  @@map("group_activities")
+}
+
+model GroupMutation {
+  groupId String
+  requestId String
+  payloadHash String
+  result Json
+  group FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  @@id([groupId, requestId])
+  @@map("group_mutations")
 }
 
 model PasswordReset {
