@@ -27,7 +27,7 @@ export class UpdateProfileDto {
   avatarUrl?: string | null;
 
   @ValidateIf((_, value) => value !== undefined)
-  @IsIn(['VND', 'USD'])
+  @IsIn(['VND', 'USD', 'EUR', 'JPY', 'GBP', 'SGD', 'AUD', 'CAD'])
   baseCurrency?: string;
 
   @ValidateIf((_, value) => value !== undefined)

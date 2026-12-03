@@ -122,6 +122,7 @@ export class SecurityService {
         email: true,
         fullName: true,
         baseCurrency: true,
+        onboardingCompleted: true,
         avatarUrl: true,
         language: true,
         emailVerified: true,

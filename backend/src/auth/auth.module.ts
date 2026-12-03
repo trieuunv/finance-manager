@@ -1,3 +1,4 @@
+import { OnboardingService } from './onboarding.service';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
@@ -24,6 +25,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   ],
   controllers: [AuthController, SecurityController],
   providers: [
+    OnboardingService,
     AuthService,
     AccountService,
     { provide: 'AppleIdentityVerifier', useExisting: AccountService },

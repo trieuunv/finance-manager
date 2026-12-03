@@ -78,6 +78,7 @@ model User {
   appleSubject          String?                @unique
   emailVerified         Boolean                @default(false)
   avatarUrl             String?
+  onboardingCompleted   Boolean                @default(false)
   language              String                 @default("vi")
   emailVerifications    EmailVerification[]
   fullName              String

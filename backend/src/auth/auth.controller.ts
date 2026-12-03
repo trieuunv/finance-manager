@@ -1,3 +1,5 @@
+import { OnboardingService } from './onboarding.service';
+import { OnboardingDto } from './dto/onboarding.dto';
 import type { Request, Response } from 'express';
 import { SessionTransport } from './session-transport.service';
 import {
@@ -36,7 +38,22 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly accountService: AccountService,
     private readonly transport: SessionTransport,
+    private readonly onboarding: OnboardingService,
   ) {}
+
+  @Post('onboarding')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  completeOnboarding(@CurrentUser('id') id: string, @Body() dto: OnboardingDto) {
+    return this.onboarding.complete(id, dto);
+  }
+
+  @Post('onboarding/skip')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  skipOnboarding(@CurrentUser('id') id: string) {
+    return this.onboarding.complete(id);
+  }
 
   @Post('register')
   async register(
