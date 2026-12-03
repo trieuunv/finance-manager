@@ -1,3 +1,6 @@
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../data/services/auth_api_service.dart';
@@ -45,7 +48,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(response.message),
+          content: Text(context.tr(response.message)),
           backgroundColor: Colors.blueAccent,
         ),
       );
@@ -53,7 +56,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceAll('Exception: ', '')),
+          content: Text(errorMessage(context, e)),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -77,7 +80,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(response.message),
+          content: Text(context.tr(response.message)),
           backgroundColor: Colors.green,
         ),
       );
@@ -87,7 +90,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceAll('Exception: ', '')),
+          content: Text(errorMessage(context, e)),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -100,35 +103,43 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Khôi Phục Mật Khẩu'),
-        backgroundColor: const Color(0xFF0F172A),
+        title: Text(context.tr('Khôi Phục Mật Khẩu')),
+        backgroundColor: Theme.of(context).colorScheme.surface,
         elevation: 0,
       ),
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+            colors: [
+              Theme.of(context).colorScheme.surface,
+              Theme.of(context).colorScheme.surfaceContainer,
+            ],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ),
         ),
         child: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Card(
-              elevation: 12,
-              color: const Color(0xFF1E293B).withValues(alpha: 0.9),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-                side: const BorderSide(color: Color(0xFF334155)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: !_tokenSent
-                    ? _buildRequestTokenStep()
-                    : _buildResetPasswordStep(),
+            padding: EdgeInsets.all(24.0),
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Card(
+                elevation: 12,
+                color: Theme.of(context).colorScheme.surfaceContainer,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(24.0),
+                  child: !_tokenSent
+                      ? _buildRequestTokenStep()
+                      : _buildResetPasswordStep(),
+                ),
               ),
             ),
           ),
@@ -144,40 +155,47 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.lock_reset_rounded,
             size: 56,
-            color: Color(0xFF38BDF8),
+            color: Theme.of(context).colorScheme.primary,
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'Quên Mật Khẩu?',
+          SizedBox(height: 12),
+          Text(
+            context.tr('Quên Mật Khẩu?'),
             style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.bold,
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'Nhập email đã đăng ký tài khoản để nhận mã xác nhận đặt lại mật khẩu.',
+          SizedBox(height: 8),
+          Text(
+            context.tr(
+              'Nhập email đã đăng ký tài khoản để nhận mã xác nhận đặt lại mật khẩu.',
+            ),
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: Colors.grey),
+            style: TextStyle(
+              fontSize: 13,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: 24),
           TextFormField(
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
-            style: const TextStyle(color: Colors.white),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
             decoration: InputDecoration(
-              labelText: 'Email tài khoản',
-              labelStyle: const TextStyle(color: Colors.grey),
-              prefixIcon: const Icon(
+              labelText: context.tr('Email tài khoản'),
+              labelStyle: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              prefixIcon: Icon(
                 Icons.email_outlined,
-                color: Color(0xFF38BDF8),
+                color: Theme.of(context).colorScheme.primary,
               ),
               filled: true,
-              fillColor: const Color(0xFF0F172A),
+              fillColor: Theme.of(context).colorScheme.surface,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
@@ -185,32 +203,34 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             ),
             validator: (value) {
               if (value == null || value.trim().isEmpty) {
-                return 'Vui lòng nhập Email';
+                return context.tr('Vui lòng nhập Email');
               }
-              if (!value.contains('@')) return 'Email không hợp lệ';
+              if (!value.contains('@')) return context.tr('Email không hợp lệ');
               return null;
             },
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
             height: 48,
             child: ElevatedButton(
               onPressed: _isSendingToken ? null : _handleForgotPassword,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0EA5E9),
+                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
               child: _isSendingToken
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text(
-                      'GỬI MÃ XÁC XNẬN',
+                  ? CircularProgressIndicator(
+                      color: Theme.of(context).colorScheme.onSurface,
+                    )
+                  : Text(
+                      context.tr('GỬI MÃ XÁC XNẬN'),
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
             ),
@@ -227,89 +247,106 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.mark_email_read_rounded,
             size: 56,
             color: Colors.greenAccent,
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'Nhập Mã Xác Nhận',
+          SizedBox(height: 12),
+          Text(
+            context.tr('Nhập Mã Xác Nhận'),
             style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.bold,
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: 8),
           Text(
-            'Mã khôi phục đã được gửi tới ${_emailController.text}.',
+            context.tr('Mã khôi phục đã được gửi tới {0}.', [
+              _emailController.text,
+            ]),
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, color: Colors.grey),
+            style: TextStyle(
+              fontSize: 13,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: 20),
           TextFormField(
             controller: _tokenController,
-            style: const TextStyle(color: Colors.white),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
             decoration: InputDecoration(
-              labelText: 'Mã Token khôi phục',
-              labelStyle: const TextStyle(color: Colors.grey),
-              prefixIcon: const Icon(Icons.key, color: Color(0xFF38BDF8)),
+              labelText: context.tr('Mã Token khôi phục'),
+              labelStyle: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              prefixIcon: Icon(
+                Icons.key,
+                color: Theme.of(context).colorScheme.primary,
+              ),
               filled: true,
-              fillColor: const Color(0xFF0F172A),
+              fillColor: Theme.of(context).colorScheme.surface,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
               ),
             ),
-            validator: (value) =>
-                value == null || value.trim().isEmpty ? 'Nhập mã token' : null,
+            validator: (value) => value == null || value.trim().isEmpty
+                ? context.tr('Nhập mã token')
+                : null,
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: 16),
           TextFormField(
             controller: _newPasswordController,
             obscureText: true,
-            style: const TextStyle(color: Colors.white),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
             decoration: InputDecoration(
-              labelText: 'Mật khẩu mới',
-              labelStyle: const TextStyle(color: Colors.grey),
-              prefixIcon: const Icon(
+              labelText: context.tr('Mật khẩu mới'),
+              labelStyle: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              prefixIcon: Icon(
                 Icons.lock_outline,
-                color: Color(0xFF38BDF8),
+                color: Theme.of(context).colorScheme.primary,
               ),
               filled: true,
-              fillColor: const Color(0xFF0F172A),
+              fillColor: Theme.of(context).colorScheme.surface,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
               ),
             ),
             validator: (value) {
-              if (value == null || value.isEmpty) return 'Nhập mật khẩu mới';
-              if (value.length < 8) return 'Tối thiểu 8 ký tự';
+              if (value == null || value.isEmpty) {
+                return context.tr('Nhập mật khẩu mới');
+              }
+              if (value.length < 8) return context.tr('Tối thiểu 8 ký tự');
               return null;
             },
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
             height: 48,
             child: ElevatedButton(
               onPressed: _isResettingPassword ? null : _handleResetPassword,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
+                backgroundColor: Color(0xFF10B981),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
               child: _isResettingPassword
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text(
-                      'ĐẶT LẠI MẬT KHẨU',
+                  ? CircularProgressIndicator(
+                      color: Theme.of(context).colorScheme.onSurface,
+                    )
+                  : Text(
+                      context.tr('ĐẶT LẠI MẬT KHẨU'),
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
             ),

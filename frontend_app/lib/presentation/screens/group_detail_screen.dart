@@ -1,3 +1,6 @@
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -24,9 +27,9 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
   List<Map<String, dynamic>> _pending = [];
   bool _loading = true;
   bool _busy = false;
-  String? _error;
+  Object? _error;
   int _generation = 0;
-  final _formatter = NumberFormat('#,##0.##', 'vi_VN');
+  NumberFormat get _formatter => NumberFormat('#,##0.##', context.formatLocale);
 
   @override
   void initState() {
@@ -68,7 +71,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
         setState(() {
           _group = null;
           _pending = [];
-          _error = '$error';
+          _error = error;
           _loading = false;
         });
       }
@@ -80,7 +83,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
   String _name(dynamic id) => _group!.member(id as String).name;
   String _date(dynamic value, {bool calendarDate = false}) {
     final date = DateTime.parse('$value');
-    return DateFormat('dd/MM/yyyy')
+    return DateFormat.yMd(context.formatLocale)
         .format(calendarDate ? date : date.toLocal());
   }
 
@@ -113,16 +116,16 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Xác nhận'),
+        title: Text(context.tr('Xác nhận')),
         content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Hủy'),
+            child: Text(context.tr('Hủy')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Xác nhận'),
+            child: Text(context.tr('Xác nhận')),
           ),
         ],
       ),
@@ -151,25 +154,25 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
     }
   }
 
-  Widget _heading(
-    String text, {
-    String? action,
-    VoidCallback? onPressed,
-  }) => Padding(
-    padding: const EdgeInsets.only(top: 20, bottom: 8),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
-          ),
+  Widget _heading(String text, {String? action, VoidCallback? onPressed}) =>
+      Padding(
+        padding: EdgeInsets.only(top: 20, bottom: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+              ),
+            ),
+            if (action != null)
+              TextButton(
+                onPressed: _busy ? null : onPressed,
+                child: Text(action),
+              ),
+          ],
         ),
-        if (action != null)
-          TextButton(onPressed: _busy ? null : onPressed, child: Text(action)),
-      ],
-    ),
-  );
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -180,12 +183,12 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
     final manage = owner || me?.role == 'MANAGER';
     return Scaffold(
       appBar: AppBar(
-        title: Text(group?.name ?? 'Chi tiết nhóm'),
+        title: Text(group?.name ?? context.tr('Chi tiết nhóm')),
         actions: [
           IconButton(
-            tooltip: 'Làm mới',
+            tooltip: context.tr('Làm mới'),
             onPressed: _busy ? null : _load,
-            icon: const Icon(Icons.refresh),
+            icon: Icon(Icons.refresh),
           ),
           if (group != null)
             PopupMenuButton<String>(
@@ -195,14 +198,18 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                 if (value == 'leave') {
                   _change(
                     'leave',
-                    'Rời nhóm? Bạn cần quyết toán hết công nợ. Chủ nhóm cần chuyển quyền sở hữu trước.',
+                    context.tr(
+                      'Rời nhóm? Bạn cần quyết toán hết công nợ. Chủ nhóm cần chuyển quyền sở hữu trước.',
+                    ),
                     leave: true,
                   );
                 }
                 if (value == 'delete') {
                   _change(
                     '',
-                    'Xóa nhóm và toàn bộ lịch sử chung? Chỉ xóa được khi công nợ và số dư các quỹ bằng 0.',
+                    context.tr(
+                      'Xóa nhóm và toàn bộ lịch sử chung? Chỉ xóa được khi công nợ và số dư các quỹ bằng 0.',
+                    ),
                     method: 'DELETE',
                     leave: true,
                   );
@@ -210,13 +217,19 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
               },
               itemBuilder: (_) => [
                 if (manage)
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'invite',
-                    child: Text('Mời thành viên'),
+                    child: Text(context.tr('Mời thành viên')),
                   ),
-                const PopupMenuItem(value: 'leave', child: Text('Rời nhóm')),
+                PopupMenuItem(
+                  value: 'leave',
+                  child: Text(context.tr('Rời nhóm')),
+                ),
                 if (owner)
-                  const PopupMenuItem(value: 'delete', child: Text('Xóa nhóm')),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(context.tr('Xóa nhóm')),
+                  ),
               ],
             ),
         ],
@@ -225,23 +238,28 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
           ? null
           : FloatingActionButton.extended(
               onPressed: _busy ? null : () => _form(GroupAction.expense),
-              icon: const Icon(Icons.add),
-              label: const Text('Thêm chi phí'),
+              icon: Icon(Icons.add),
+              label: Text(context.tr('Thêm chi phí')),
             ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(child: CircularProgressIndicator())
           : group == null
           ? Center(
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.all(24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      _error ?? 'Không thể tải nhóm',
+                      _error == null
+                          ? context.tr('Không thể tải nhóm')
+                          : errorMessage(context, _error!),
                       textAlign: TextAlign.center,
                     ),
-                    TextButton(onPressed: _load, child: const Text('Thử lại')),
+                    TextButton(
+                      onPressed: _load,
+                      child: Text(context.tr('Thử lại')),
+                    ),
                   ],
                 ),
               ),
@@ -249,30 +267,32 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 100),
                 children: [
                   Text('${group.currency} • ${_role(me!.role)}'),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text(
-                      'Đây là sổ ghi nhận chi tiêu chung. Nạp quỹ và hoàn trả không thực hiện chuyển tiền qua ngân hàng.',
+                      context.tr(
+                        'Đây là sổ ghi nhận chi tiêu chung. Nạp quỹ và hoàn trả không thực hiện chuyển tiền qua ngân hàng.',
+                      ),
                     ),
                   ),
                   _heading(
-                    'Ví chung',
-                    action: manage ? 'Tạo ví' : null,
+                    context.tr('Ví chung'),
+                    action: manage ? context.tr('Tạo ví') : null,
                     onPressed: () => _form(GroupAction.wallet),
                   ),
                   if (group.wallets.isEmpty)
-                    const Text(
-                      'Chưa có ví chung. Chủ nhóm hoặc quản lý có thể tạo quỹ.',
+                    Text(
+                      context.tr(
+                        'Chưa có ví chung. Chủ nhóm hoặc quản lý có thể tạo quỹ.',
+                      ),
                     ),
                   for (final wallet in group.wallets)
                     Card(
                       child: ExpansionTile(
-                        leading: const Icon(
-                          Icons.account_balance_wallet_outlined,
-                        ),
+                        leading: Icon(Icons.account_balance_wallet_outlined),
                         title: Text('${wallet['name']}'),
                         subtitle: Text(_money(wallet['balance'])),
                         children: [
@@ -285,8 +305,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                                       GroupAction.contribute,
                                       resource: wallet,
                                     ),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Nạp quỹ'),
+                              icon: Icon(Icons.add),
+                              label: Text(context.tr('Nạp quỹ')),
                             ),
                           ),
                           for (final contribution in groupRows(
@@ -295,7 +315,10 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                             ListTile(
                               dense: true,
                               title: Text(
-                                '${_name(contribution['memberId'])} góp ${_money(contribution['amount'])}',
+                                context.tr('{0} góp {1}', [
+                                  _name(contribution['memberId']),
+                                  _money(contribution['amount']),
+                                ]),
                               ),
                               subtitle: Text(_date(contribution['createdAt'])),
                             ),
@@ -303,18 +326,20 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                       ),
                     ),
                   _heading(
-                    'Ngân sách theo tháng',
-                    action: manage ? 'Đặt ngân sách' : null,
+                    context.tr('Ngân sách theo tháng'),
+                    action: manage ? context.tr('Đặt ngân sách') : null,
                     onPressed: () => _form(GroupAction.budget),
                   ),
                   if (group.budgets.isEmpty)
-                    const Text(
-                      'Chưa có ngân sách. Tổng chi từ quỹ và khoản trả trước đều được tính vào ngân sách tháng.',
+                    Text(
+                      context.tr(
+                        'Chưa có ngân sách. Tổng chi từ quỹ và khoản trả trước đều được tính vào ngân sách tháng.',
+                      ),
                     ),
                   for (final budget in group.budgets)
                     Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -322,32 +347,32 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                               children: [
                                 Expanded(
                                   child: Text(
-                                    'Tháng ${budget['month']}/${budget['year']}',
-                                    style: const TextStyle(
+                                    context.tr('Tháng {0}/{1}', [
+                                      budget['month'],
+                                      budget['year'],
+                                    ]),
+                                    style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
                                 ),
                                 if (manage)
                                   IconButton(
-                                    tooltip: 'Sửa ngân sách',
+                                    tooltip: context.tr('Sửa ngân sách'),
                                     onPressed: _busy
                                         ? null
                                         : () => _form(
                                             GroupAction.budget,
                                             resource: budget,
                                           ),
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 18,
-                                    ),
+                                    icon: Icon(Icons.edit_outlined, size: 18),
                                   ),
                               ],
                             ),
                             Text(
                               '${_money(budget['spentAmount'])} / ${_money(budget['limitAmount'])}',
                             ),
-                            const SizedBox(height: 8),
+                            SizedBox(height: 8),
                             LinearProgressIndicator(
                               value: (groupAmount(budget['percentage']) / 100)
                                   .clamp(0.0, 1.0),
@@ -357,35 +382,41 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                                   ? Colors.orange
                                   : Colors.teal,
                             ),
-                            const SizedBox(height: 8),
+                            SizedBox(height: 8),
                             Text(
                               budget['status'] == 'EXCEEDED'
-                                  ? 'Đã chạm hoặc vượt ngân sách'
+                                  ? context.tr('Đã chạm hoặc vượt ngân sách')
                                   : budget['status'] == 'WARNING'
-                                  ? 'Đã dùng từ 80% ngân sách'
-                                  : 'Còn lại: ${_money(budget['remaining'])}',
+                                  ? context.tr('Đã dùng từ 80% ngân sách')
+                                  : context.tr('Còn lại: {0}', [
+                                      _money(budget['remaining']),
+                                    ]),
                             ),
                           ],
                         ),
                       ),
                     ),
-                  _heading('Công nợ & Quyết toán'),
+                  _heading(context.tr('Công nợ & Quyết toán')),
                   for (final member in group.members)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(
-                        '${member.name}${member.id == me.id ? ' (Bạn)' : ''}',
+                        '${member.name}${member.id == me.id ? context.tr(' (Bạn)') : ''}',
                       ),
                       subtitle: Text(
                         member.balance > 0
-                            ? 'Cần nhận: ${_money(member.balance)}'
+                            ? context.tr('Cần nhận: {0}', [
+                                _money(member.balance),
+                              ])
                             : member.balance < 0
-                            ? 'Cần trả: ${_money(-member.balance)}'
-                            : 'Đã cân bằng',
+                            ? context.tr('Cần trả: {0}', [
+                                _money(-member.balance),
+                              ])
+                            : context.tr('Đã cân bằng'),
                       ),
                     ),
                   if (group.suggestions.isEmpty)
-                    const Text('Không có công nợ cần quyết toán.'),
+                    Text(context.tr('Không có công nợ cần quyết toán.')),
                   for (final suggestion in group.suggestions)
                     Card(
                       child: ListTile(
@@ -406,7 +437,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                                           suggestion['amount'],
                                         ),
                                       ),
-                                child: const Text('Hoàn trả'),
+                                child: Text(context.tr('Hoàn trả')),
                               )
                             : null,
                       ),
@@ -414,7 +445,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                   if (group.settlements.isNotEmpty)
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
-                      title: const Text('Lịch sử hoàn trả'),
+                      title: Text(context.tr('Lịch sử hoàn trả')),
                       children: [
                         for (final payment in group.settlements.reversed)
                           ListTile(
@@ -427,17 +458,19 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                           ),
                       ],
                     ),
-                  _heading('Chi phí của nhóm'),
+                  _heading(context.tr('Chi phí của nhóm')),
                   if (group.expenses.isEmpty)
-                    const Text(
-                      'Chưa có chi phí. Thêm khoản trả trước hoặc chi từ quỹ chung.',
+                    Text(
+                      context.tr(
+                        'Chưa có chi phí. Thêm khoản trả trước hoặc chi từ quỹ chung.',
+                      ),
                     ),
                   for (final expense in group.expenses)
                     Card(
                       child: ExpansionTile(
                         title: Text('${expense['title']}'),
                         subtitle: Text(
-                          '${_money(expense['amount'])} • ${_date(expense['expenseDate'], calendarDate: true)}\n${_name(expense['payerId'])} • ${expense['walletId'] == null ? 'Trả trước' : 'Chi từ quỹ chung'}',
+                          '${_money(expense['amount'])} • ${_date(expense['expenseDate'], calendarDate: true)}\n${_name(expense['payerId'])} • ${expense['walletId'] == null ? context.tr('Trả trước') : context.tr('Chi từ quỹ chung')}',
                         ),
                         children: [
                           for (final share in groupRows(expense['shares']))
@@ -456,16 +489,16 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                                         GroupAction.editTitle,
                                         resource: expense,
                                       ),
-                                icon: const Icon(Icons.edit_outlined),
-                                label: const Text('Sửa nội dung'),
+                                icon: Icon(Icons.edit_outlined),
+                                label: Text(context.tr('Sửa nội dung')),
                               ),
                             ),
                         ],
                       ),
                     ),
                   _heading(
-                    'Thành viên',
-                    action: manage ? 'Mời' : null,
+                    context.tr('Thành viên'),
+                    action: manage ? context.tr('Mời') : null,
                     onPressed: () => _form(GroupAction.invite),
                   ),
                   for (final member in group.members)
@@ -480,7 +513,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                       subtitle: Text(
                         member.active
                             ? _role(member.role)
-                            : 'Đã rời nhóm / bị thu hồi quyền',
+                            : context.tr('Đã rời nhóm / bị thu hồi quyền'),
                       ),
                       trailing: owner && member.active && member.id != me.id
                           ? PopupMenuButton<String>(
@@ -489,21 +522,30 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                                 if (value == 'transfer') {
                                   _change(
                                     'transfer-ownership',
-                                    'Chuyển quyền chủ nhóm cho ${member.name}?',
+                                    context.tr(
+                                      'Chuyển quyền chủ nhóm cho {0}?',
+                                      [member.name],
+                                    ),
                                     body: {'memberId': member.id},
                                   );
                                 }
                                 if (value == 'remove') {
                                   _change(
                                     'members/${member.id}',
-                                    'Thu hồi quyền truy cập nhóm của ${member.name}? Lịch sử và công nợ vẫn được giữ.',
+                                    context.tr(
+                                      'Thu hồi quyền truy cập nhóm của {0}? Lịch sử và công nợ vẫn được giữ.',
+                                      [member.name],
+                                    ),
                                     method: 'DELETE',
                                   );
                                 }
                                 if (value == 'MANAGER' || value == 'MEMBER') {
                                   _change(
                                     'members/${member.id}',
-                                    'Đổi vai trò ${member.name} thành ${_role(value)}?',
+                                    context.tr('Đổi vai trò {0} thành {1}?', [
+                                      member.name,
+                                      _role(value),
+                                    ]),
                                     method: 'PATCH',
                                     body: {'role': value},
                                   );
@@ -516,45 +558,51 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                                       : 'MANAGER',
                                   child: Text(
                                     member.role == 'MANAGER'
-                                        ? 'Đổi thành thành viên'
-                                        : 'Đặt làm quản lý',
+                                        ? context.tr('Đổi thành thành viên')
+                                        : context.tr('Đặt làm quản lý'),
                                   ),
                                 ),
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'transfer',
-                                  child: Text('Chuyển quyền sở hữu'),
+                                  child: Text(
+                                    context.tr('Chuyển quyền sở hữu'),
+                                  ),
                                 ),
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'remove',
-                                  child: Text('Thu hồi quyền'),
+                                  child: Text(context.tr('Thu hồi quyền')),
                                 ),
                               ],
                             )
                           : null,
                     ),
                   if (manage && _pending.isNotEmpty) ...[
-                    _heading('Lời mời đã gửi'),
+                    _heading(context.tr('Lời mời đã gửi')),
                     for (final invite in _pending)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text('${invite['email']}'),
                         subtitle: Text(
-                          'Hết hạn: ${_date(invite['expiresAt'])}',
+                          context.tr('Hết hạn: {0}', [
+                            _date(invite['expiresAt']),
+                          ]),
                         ),
                         trailing: IconButton(
-                          tooltip: 'Thu hồi lời mời',
+                          tooltip: context.tr('Thu hồi lời mời'),
                           onPressed: _busy
                               ? null
                               : () => _change(
                                   'invitations/${invite['id']}',
-                                  'Thu hồi lời mời đến ${invite['email']}?',
+                                  context.tr('Thu hồi lời mời đến {0}?', [
+                                    invite['email'],
+                                  ]),
                                   method: 'DELETE',
                                 ),
-                          icon: const Icon(Icons.cancel_outlined),
+                          icon: Icon(Icons.cancel_outlined),
                         ),
                       ),
                   ],
-                  _heading('Lịch sử hoạt động'),
+                  _heading(context.tr('Lịch sử hoạt động')),
                   for (final activity in group.activities)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -571,25 +619,25 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
   }
 
   String _role(String role) => switch (role) {
-    'OWNER' => 'Chủ nhóm',
-    'MANAGER' => 'Quản lý',
-    _ => 'Thành viên',
+    'OWNER' => context.tr('Chủ nhóm'),
+    'MANAGER' => context.tr('Quản lý'),
+    _ => context.tr('Thành viên'),
   };
   String _activity(dynamic action) => switch (action) {
-    'INVITE_MEMBER' => 'Mời thành viên',
-    'REVOKE_INVITATION' => 'Thu hồi lời mời',
-    'JOIN_GROUP' => 'Tham gia nhóm',
-    'ROLE_MANAGER' => 'Đặt vai trò quản lý',
-    'ROLE_MEMBER' => 'Đặt vai trò thành viên',
-    'TRANSFER_OWNERSHIP' => 'Chuyển quyền sở hữu',
-    'LEAVE_GROUP' => 'Rời nhóm',
-    'REMOVE_MEMBER' => 'Thu hồi quyền thành viên',
-    'CREATE_WALLET' => 'Tạo ví chung',
-    'CONTRIBUTE' => 'Nạp quỹ',
-    'SET_BUDGET' => 'Đặt ngân sách',
-    'CREATE_EXPENSE' => 'Thêm chi phí',
-    'EDIT_EXPENSE_TITLE' => 'Sửa nội dung chi phí',
-    'SETTLE' => 'Ghi nhận hoàn trả',
+    'INVITE_MEMBER' => context.tr('Mời thành viên'),
+    'REVOKE_INVITATION' => context.tr('Thu hồi lời mời'),
+    'JOIN_GROUP' => context.tr('Tham gia nhóm'),
+    'ROLE_MANAGER' => context.tr('Đặt vai trò quản lý'),
+    'ROLE_MEMBER' => context.tr('Đặt vai trò thành viên'),
+    'TRANSFER_OWNERSHIP' => context.tr('Chuyển quyền sở hữu'),
+    'LEAVE_GROUP' => context.tr('Rời nhóm'),
+    'REMOVE_MEMBER' => context.tr('Thu hồi quyền thành viên'),
+    'CREATE_WALLET' => context.tr('Tạo ví chung'),
+    'CONTRIBUTE' => context.tr('Nạp quỹ'),
+    'SET_BUDGET' => context.tr('Đặt ngân sách'),
+    'CREATE_EXPENSE' => context.tr('Thêm chi phí'),
+    'EDIT_EXPENSE_TITLE' => context.tr('Sửa nội dung chi phí'),
+    'SETTLE' => context.tr('Ghi nhận hoàn trả'),
     _ => '$action',
   };
 }

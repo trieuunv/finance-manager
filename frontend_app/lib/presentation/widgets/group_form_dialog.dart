@@ -1,3 +1,6 @@
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../data/models/group_model.dart';
@@ -95,14 +98,14 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
   }
 
   String get _title => switch (widget.action) {
-    GroupAction.create => 'Tạo nhóm',
-    GroupAction.invite => 'Mời thành viên',
-    GroupAction.wallet => 'Tạo ví chung',
-    GroupAction.contribute => 'Ghi nhận nạp quỹ',
-    GroupAction.budget => 'Ngân sách chung',
-    GroupAction.expense => 'Thêm chi phí',
-    GroupAction.settle => 'Ghi nhận hoàn trả',
-    GroupAction.editTitle => 'Sửa nội dung chi phí',
+    GroupAction.create => context.tr('Tạo nhóm'),
+    GroupAction.invite => context.tr('Mời thành viên'),
+    GroupAction.wallet => context.tr('Tạo ví chung'),
+    GroupAction.contribute => context.tr('Ghi nhận nạp quỹ'),
+    GroupAction.budget => context.tr('Ngân sách chung'),
+    GroupAction.expense => context.tr('Thêm chi phí'),
+    GroupAction.settle => context.tr('Ghi nhận hoàn trả'),
+    GroupAction.editTitle => context.tr('Sửa nội dung chi phí'),
   };
 
   bool get _hasAmount => {
@@ -166,7 +169,10 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
     if (widget.action == GroupAction.expense &&
         _source == 'personal' &&
         _participants.isEmpty) {
-      setState(() => _error = 'Chọn ít nhất một thành viên để chia chi phí.');
+      setState(
+        () =>
+            _error = context.tr('Chọn ít nhất một thành viên để chia chi phí.'),
+      );
       return;
     }
     setState(() {
@@ -188,13 +194,15 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = '$error';
+        _error = errorMessage(context, error);
         if (error is GroupApiException && error.status < 500) {
           _pending = null;
           _requestId = GroupApiService.requestId();
         } else {
-          _error =
-              'Chưa nhận được xác nhận. Nhấn Thử lại để kiểm tra cùng yêu cầu.\n$error';
+          _error = context.tr(
+            'Chưa nhận được xác nhận. Nhấn Thử lại để kiểm tra cùng yêu cầu.\n{0}',
+            [errorMessage(context, error)],
+          );
         }
       });
     } finally {
@@ -215,22 +223,30 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (widget.action == GroupAction.invite)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text(
-                    'Lời mời có hiệu lực 7 ngày và xuất hiện trong mục Gia đình & Nhóm của tài khoản dùng email này.',
+                    context.tr(
+                      'Lời mời có hiệu lực 7 ngày và xuất hiện trong mục Gia đình & Nhóm của tài khoản dùng email này.',
+                    ),
                   ),
                 ),
               if (widget.action == GroupAction.settle)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
+                  padding: EdgeInsets.only(bottom: 12),
                   child: Text(
-                    'Người nhận: ${widget.recipient!.name}\nChỉ xác nhận sau khi bạn đã hoàn trả tiền.',
+                    context.tr(
+                      'Người nhận: {0}\nChỉ xác nhận sau khi bạn đã hoàn trả tiền.',
+                      [widget.recipient!.name],
+                    ),
                   ),
                 ),
               if (widget.action == GroupAction.contribute)
                 Text(
-                  'Ví: ${widget.resource!['name']}\nGhi nhận số tiền đã góp vào quỹ; giao dịch cá nhân không thay đổi.',
+                  context.tr(
+                    'Ví: {0}\nGhi nhận số tiền đã góp vào quỹ; giao dịch cá nhân không thay đổi.',
+                    [widget.resource!['name']],
+                  ),
                 ),
               if ({
                 GroupAction.create,
@@ -244,11 +260,11 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                   enabled: !_busy && _pending == null,
                   decoration: InputDecoration(
                     labelText: widget.action == GroupAction.invite
-                        ? 'Email thành viên'
+                        ? context.tr('Email thành viên')
                         : widget.action == GroupAction.expense ||
                               widget.action == GroupAction.editTitle
-                        ? 'Nội dung chi phí'
-                        : 'Tên',
+                        ? context.tr('Nội dung chi phí')
+                        : context.tr('Tên'),
                   ),
                   maxLength: widget.action == GroupAction.invite
                       ? 254
@@ -260,18 +276,18 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                       ? TextInputType.emailAddress
                       : TextInputType.text,
                   validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Vui lòng nhập thông tin'
+                      ? context.tr('Vui lòng nhập thông tin')
                       : widget.action == GroupAction.invite &&
                             !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
                                 .hasMatch(value.trim())
-                      ? 'Email không hợp lệ'
+                      ? context.tr('Email không hợp lệ')
                       : null,
                 ),
               if (widget.action == GroupAction.create)
                 DropdownButtonFormField<String>(
                   initialValue: _currency,
-                  decoration: const InputDecoration(
-                    labelText: 'Đồng tiền của nhóm',
+                  decoration: InputDecoration(
+                    labelText: context.tr('Đồng tiền của nhóm'),
                   ),
                   items:
                       ['VND', 'USD', 'EUR', 'JPY', 'GBP', 'SGD', 'AUD', 'CAD']
@@ -288,12 +304,12 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                   controller: _amount,
                   enabled: !_busy && _pending == null,
                   decoration: InputDecoration(
-                    labelText: 'Số tiền (${widget.group!.currency})',
-                    helperText: 'Ví dụ: 150000 hoặc 10.50',
+                    labelText: context.tr('Số tiền ({0})', [
+                      widget.group!.currency,
+                    ]),
+                    helperText: context.tr('Ví dụ: 150000 hoặc 10.50'),
                   ),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
+                  keyboardType: TextInputType.numberWithOptions(decimal: true),
                   validator: (value) {
                     final number = double.tryParse(value?.trim() ?? '');
                     if (number == null ||
@@ -301,11 +317,15 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                         number <= 0 ||
                         number > 999999999999 ||
                         !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(value!.trim())) {
-                      return 'Nhập số dương, tối đa 2 chữ số thập phân';
+                      return context.tr(
+                        'Nhập số dương, tối đa 2 chữ số thập phân',
+                      );
                     }
                     if (widget.action == GroupAction.settle &&
                         number > widget.initialAmount!) {
-                      return 'Số tiền vượt quá công nợ có thể hoàn trả';
+                      return context.tr(
+                        'Số tiền vượt quá công nợ có thể hoàn trả',
+                      );
                     }
                     return null;
                   },
@@ -313,12 +333,12 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
               if (widget.action == GroupAction.budget) ...[
                 DropdownButtonFormField<int>(
                   initialValue: _month,
-                  decoration: const InputDecoration(labelText: 'Tháng'),
+                  decoration: InputDecoration(labelText: context.tr('Tháng')),
                   items: List.generate(
                     12,
                     (i) => DropdownMenuItem(
                       value: i + 1,
-                      child: Text('Tháng ${i + 1}'),
+                      child: Text(context.tr('Tháng {0}', [i + 1])),
                     ),
                   ),
                   onChanged: _busy || _pending != null
@@ -328,12 +348,12 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                 TextFormField(
                   controller: _year,
                   enabled: !_busy && _pending == null,
-                  decoration: const InputDecoration(labelText: 'Năm'),
+                  decoration: InputDecoration(labelText: context.tr('Năm')),
                   keyboardType: TextInputType.number,
                   validator: (value) {
                     final year = int.tryParse(value ?? '');
                     return year == null || year < 2000 || year > 9999
-                        ? 'Năm từ 2000 đến 9999'
+                        ? context.tr('Năm từ 2000 đến 9999')
                         : null;
                   },
                 ),
@@ -341,9 +361,9 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
               if (widget.action == GroupAction.expense) ...[
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Ngày chi tiêu'),
-                  subtitle: Text('${_date.day}/${_date.month}/${_date.year}'),
-                  trailing: const Icon(Icons.calendar_month),
+                  title: Text(context.tr('Ngày chi tiêu')),
+                  subtitle: Text(context.date(_date)),
+                  trailing: Icon(Icons.calendar_month),
                   onTap: _busy || _pending != null
                       ? null
                       : () async {
@@ -361,17 +381,19 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                 DropdownButtonFormField<String>(
                   initialValue: _source,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Nguồn chi'),
+                  decoration: InputDecoration(
+                    labelText: context.tr('Nguồn chi'),
+                  ),
                   items: [
-                    const DropdownMenuItem(
+                    DropdownMenuItem(
                       value: 'personal',
-                      child: Text('Tôi trả trước — chia chi phí'),
+                      child: Text(context.tr('Tôi trả trước — chia chi phí')),
                     ),
                     ...widget.group!.wallets.map(
                       (w) => DropdownMenuItem(
                         value: w['id'] as String,
                         child: Text(
-                          'Quỹ: ${w['name']}',
+                          context.tr('Quỹ: {0}', [w['name']]),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -382,9 +404,11 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                       : (value) => setState(() => _source = value!),
                 ),
                 if (_source == 'personal') ...[
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 12),
-                    child: Text('Chia đều cho các thành viên đã chọn:'),
+                    child: Text(
+                      context.tr('Chia đều cho các thành viên đã chọn:'),
+                    ),
                   ),
                   for (final member in widget.group!.members.where(
                     (m) => m.active,
@@ -404,16 +428,18 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                             }),
                     ),
                 ] else
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 12),
                     child: Text(
-                      'Chi từ quỹ chung được tính vào ngân sách, không phát sinh công nợ cá nhân.',
+                      context.tr(
+                        'Chi từ quỹ chung được tính vào ngân sách, không phát sinh công nợ cá nhân.',
+                      ),
                     ),
                   ),
               ],
               if (_error != null)
                 Padding(
-                  padding: const EdgeInsets.only(top: 12),
+                  padding: EdgeInsets.only(top: 12),
                   child: Text(
                     _error!,
                     style: TextStyle(
@@ -429,17 +455,19 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
     actions: [
       TextButton(
         onPressed: _busy ? null : () => Navigator.pop(context, false),
-        child: const Text('Đóng'),
+        child: Text(context.tr('Đóng')),
       ),
       FilledButton(
         onPressed: _busy ? null : _save,
         child: _busy
-            ? const SizedBox(
+            ? SizedBox(
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : Text(_pending == null ? 'Lưu' : 'Thử lại'),
+            : Text(
+                _pending == null ? context.tr('Lưu') : context.tr('Thử lại'),
+              ),
       ),
     ],
   );

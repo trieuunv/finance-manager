@@ -1,3 +1,6 @@
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../data/models/group_model.dart';
@@ -18,7 +21,7 @@ class _GroupsScreenState extends State<GroupsScreen>
   List<Map<String, dynamic>> _invitations = [];
   bool _loading = true;
   bool _busy = false;
-  String? _error;
+  Object? _error;
   int _generation = 0;
 
   @override
@@ -56,7 +59,7 @@ class _GroupsScreenState extends State<GroupsScreen>
     } catch (error) {
       if (mounted && generation == _generation) {
         setState(() {
-          _error = '$error';
+          _error = error;
           _loading = false;
         });
       }
@@ -84,18 +87,18 @@ class _GroupsScreenState extends State<GroupsScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Gia đình & Nhóm'),
+      title: Text(context.tr('Gia đình & Nhóm')),
       actions: [
         IconButton(
-          tooltip: 'Làm mới',
+          tooltip: context.tr('Làm mới'),
           onPressed: _busy ? null : _load,
-          icon: const Icon(Icons.refresh),
+          icon: Icon(Icons.refresh),
         ),
       ],
     ),
     floatingActionButton: FloatingActionButton.extended(
-      icon: const Icon(Icons.group_add),
-      label: const Text('Tạo nhóm'),
+      icon: Icon(Icons.group_add),
+      label: Text(context.tr('Tạo nhóm')),
       onPressed: () async {
         if (await showGroupForm(context, action: GroupAction.create) == true) {
           await _load();
@@ -103,50 +106,63 @@ class _GroupsScreenState extends State<GroupsScreen>
       },
     ),
     body: _loading
-        ? const Center(child: CircularProgressIndicator())
+        ? Center(child: CircularProgressIndicator())
         : _error != null
         ? Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(_error!, textAlign: TextAlign.center),
-                TextButton(onPressed: _load, child: const Text('Thử lại')),
+                Text(
+                  errorMessage(context, _error!),
+                  textAlign: TextAlign.center,
+                ),
+                TextButton(
+                  onPressed: _load,
+                  child: Text(context.tr('Thử lại')),
+                ),
               ],
             ),
           )
         : RefreshIndicator(
             onRefresh: _load,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 96),
               children: [
-                const Text(
-                  'Cùng quản lý quỹ và chi tiêu',
+                Text(
+                  context.tr('Cùng quản lý quỹ và chi tiêu'),
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
                 ),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Text(
-                    'Chỉ dữ liệu trong nhóm được chia sẻ. Ví và giao dịch cá nhân của bạn vẫn riêng tư. Xác minh email trong Hồ sơ để nhận lời mời.',
+                    context.tr(
+                      'Chỉ dữ liệu trong nhóm được chia sẻ. Ví và giao dịch cá nhân của bạn vẫn riêng tư. Xác minh email trong Hồ sơ để nhận lời mời.',
+                    ),
                   ),
                 ),
                 if (_invitations.isNotEmpty) ...[
-                  const Text(
-                    'Lời mời đang chờ',
+                  Text(
+                    context.tr('Lời mời đang chờ'),
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   for (final invitation in _invitations)
                     Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(12),
+                        padding: EdgeInsets.all(12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               '${invitation['group']['name']}',
-                              style: const TextStyle(fontSize: 18),
+                              style: TextStyle(fontSize: 18),
                             ),
                             Text(
-                              'Hết hạn: ${invitation['expiresAt'].toString().substring(0, 10)}',
+                              context.tr('Hết hạn: {0}', [
+                                invitation['expiresAt'].toString().substring(
+                                  0,
+                                  10,
+                                ),
+                              ]),
                             ),
                             Row(
                               children: [
@@ -154,13 +170,13 @@ class _GroupsScreenState extends State<GroupsScreen>
                                   onPressed: _busy
                                       ? null
                                       : () => _respond(invitation['id'], false),
-                                  child: const Text('Từ chối'),
+                                  child: Text(context.tr('Từ chối')),
                                 ),
                                 FilledButton(
                                   onPressed: _busy
                                       ? null
                                       : () => _respond(invitation['id'], true),
-                                  child: const Text('Tham gia'),
+                                  child: Text('Tham gia'),
                                 ),
                               ],
                             ),
@@ -170,14 +186,16 @@ class _GroupsScreenState extends State<GroupsScreen>
                     ),
                 ],
                 if (_groups.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 40),
                     child: Column(
                       children: [
                         Icon(Icons.groups_outlined, size: 64),
                         SizedBox(height: 16),
                         Text(
-                          'Bạn chưa tham gia nhóm nào.\nTạo nhóm hoặc chấp nhận lời mời để bắt đầu.',
+                          context.tr(
+                            'Bạn chưa tham gia nhóm nào.\nTạo nhóm hoặc chấp nhận lời mời để bắt đầu.',
+                          ),
                           textAlign: TextAlign.center,
                         ),
                       ],
@@ -186,12 +204,12 @@ class _GroupsScreenState extends State<GroupsScreen>
                 for (final group in _groups)
                   Card(
                     child: ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.groups)),
+                      leading: CircleAvatar(child: Icon(Icons.groups)),
                       title: Text(group.name),
                       subtitle: Text(
-                        '${group.currency} • ${group.ownerId == widget.userId ? 'Chủ nhóm' : 'Thành viên'}',
+                        '${group.currency} • ${group.ownerId == widget.userId ? context.tr('Chủ nhóm') : context.tr('Thành viên')}',
                       ),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: Icon(Icons.chevron_right),
                       onTap: () async {
                         await Navigator.push(
                           context,

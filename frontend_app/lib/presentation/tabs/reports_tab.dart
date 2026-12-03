@@ -1,3 +1,9 @@
+import '../widgets/adaptive_row.dart';
+import '../../core/services/app_preferences.dart';
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+import '../../core/services/finance_changes.dart';
+import '../widgets/load_error.dart';
 import '../../core/services/amount_privacy.dart';
 
 import 'package:fl_chart/fl_chart.dart';
@@ -16,7 +22,12 @@ class ReportsTab extends StatefulWidget {
   State<ReportsTab> createState() => _ReportsTabState();
 }
 
-class _ReportsTabState extends State<ReportsTab> {
+class _ReportsTabState extends State<ReportsTab>
+    with FinanceRefresh<ReportsTab> {
+  Object? _loadError;
+  int _loadGeneration = 0;
+  @override
+  Future<void> refreshFinance() => _loadReport();
   bool _isLoading = true;
   int _selectedMonth = DateTime.now().month;
   int _selectedYear = DateTime.now().year;
@@ -31,25 +42,31 @@ class _ReportsTabState extends State<ReportsTab> {
   }
 
   Future<void> _loadReport() async {
-    setState(() => _isLoading = true);
-    final token = await StorageService.getToken();
-    if (token == null) return;
-
+    final generation = ++_loadGeneration;
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
+      final token = await StorageService.getToken();
+      if (token == null) throw AppFailure(FailureKind.authentication);
       final summary = await ReportApiService.getSummary(
         token: token,
         month: _selectedMonth,
         year: _selectedYear,
       );
 
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _summary = summary;
         _isLoading = false;
       });
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
+      if (mounted && generation == _loadGeneration) {
+        setState(() {
+          _isLoading = false;
+          _loadError = e;
+        });
       }
     }
   }
@@ -73,7 +90,7 @@ class _ReportsTabState extends State<ReportsTab> {
         titleStyle: TextStyle(
           fontSize: fontSize,
           fontWeight: FontWeight.bold,
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.onSurface,
         ),
       );
     });
@@ -82,25 +99,31 @@ class _ReportsTabState extends State<ReportsTab> {
   @override
   Widget build(BuildContext context) {
     AmountPrivacy.watch(context);
-    final currencyFormatter = NumberFormat('#,###', 'vi_VN');
+    if (_loadError != null) {
+      return LoadError(error: _loadError!, onRetry: _loadReport);
+    }
+    final currencyFormatter = NumberFormat.simpleCurrency(
+      locale: context.formatLocale,
+      name: AppPreferences.shared.baseCurrency,
+    );
 
     return RefreshIndicator(
       onRefresh: _loadReport,
-      color: const Color(0xFF38BDF8),
-      backgroundColor: const Color(0xFF1E293B),
+      color: Theme.of(context).colorScheme.primary,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       child: Column(
         children: [
           // Month Selector Header
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            color: const Color(0xFF1E293B),
-            child: Row(
+            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            color: Theme.of(context).colorScheme.surfaceContainer,
+            child: AdaptiveRow(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.arrow_back_ios,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onSurface,
                     size: 18,
                   ),
                   onPressed: () {
@@ -116,17 +139,20 @@ class _ReportsTabState extends State<ReportsTab> {
                   },
                 ),
                 Text(
-                  'Báo Cáo Tháng $_selectedMonth / $_selectedYear',
-                  style: const TextStyle(
-                    color: Colors.white,
+                  context.tr('Báo Cáo Tháng {0} / {1}', [
+                    _selectedMonth,
+                    _selectedYear,
+                  ]),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.arrow_forward_ios,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onSurface,
                     size: 18,
                   ),
                   onPressed: () {
@@ -147,71 +173,83 @@ class _ReportsTabState extends State<ReportsTab> {
 
           Expanded(
             child: _isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(color: Color(0xFF38BDF8)),
+                ? Center(
+                    child: CircularProgressIndicator(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   )
                 : _summary == null
-                ? const Center(
+                ? Center(
                     child: Text(
-                      'Không có dữ liệu báo cáo',
-                      style: TextStyle(color: Colors.grey),
+                      context.tr('Không có dữ liệu báo cáo'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   )
                 : SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(16.0),
+                    physics: AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.all(16.0),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // Summary Cards Overview
-                        Row(
+                        AdaptiveRow(
                           children: [
                             _buildSummaryTile(
-                              'Tổng Thu',
+                              context.tr('Tổng Thu'),
                               _summary!.totalIncome,
                               Colors.greenAccent,
                               currencyFormatter,
                             ),
-                            const SizedBox(width: 8),
+                            SizedBox(width: 8),
                             _buildSummaryTile(
-                              'Tổng Chi',
+                              context.tr('Tổng Chi'),
                               _summary!.totalExpense,
                               Colors.redAccent,
                               currencyFormatter,
                             ),
-                            const SizedBox(width: 8),
+                            SizedBox(width: 8),
                             _buildSummaryTile(
-                              'Thặng Dư',
+                              context.tr('Thặng Dư'),
                               _summary!.netSavings,
-                              const Color(0xFF38BDF8),
+                              Theme.of(context).colorScheme.primary,
                               currencyFormatter,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 24),
+                        SizedBox(height: 24),
 
                         // Donut Chart Header
-                        const Text(
-                          'Cơ Cấu Chi Tiêu Theo Danh Mục',
+                        Text(
+                          context.tr('Cơ Cấu Chi Tiêu Theo Danh Mục'),
                           style: TextStyle(
-                            color: Colors.white,
+                            color: Theme.of(context).colorScheme.onSurface,
                             fontWeight: FontWeight.bold,
                             fontSize: 16,
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        SizedBox(height: 16),
 
                         if (_summary!.categoryBreakdown.isEmpty)
                           Container(
-                            padding: const EdgeInsets.all(32),
+                            padding: EdgeInsets.all(32),
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: const Color(0xFF1E293B),
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainer,
                               borderRadius: BorderRadius.circular(16),
                             ),
-                            child: const Text(
-                              'Chưa có chi tiêu nào trong tháng này',
-                              style: TextStyle(color: Colors.grey),
+                            child: Text(
+                              context.tr(
+                                'Chưa có chi tiêu nào trong tháng này',
+                              ),
+                              style: TextStyle(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
                             ),
                           )
                         else ...[
@@ -245,50 +283,53 @@ class _ReportsTabState extends State<ReportsTab> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          SizedBox(height: 20),
 
                           // Breakdown List
-                          const Text(
-                            'Chi Tiết Danh Mục',
+                          Text(
+                            context.tr('Chi Tiết Danh Mục'),
                             style: TextStyle(
-                              color: Colors.white,
+                              color: Theme.of(context).colorScheme.onSurface,
                               fontWeight: FontWeight.bold,
                               fontSize: 15,
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          SizedBox(height: 10),
 
                           ListView.separated(
                             shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
+                            physics: NeverScrollableScrollPhysics(),
                             itemCount: _summary!.categoryBreakdown.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
+                            separatorBuilder: (_, _) => SizedBox(height: 8),
                             itemBuilder: (context, index) {
                               final item = _summary!.categoryBreakdown[index];
                               final color = parseColor(item.categoryColor);
 
                               return Container(
-                                padding: const EdgeInsets.symmetric(
+                                padding: EdgeInsets.symmetric(
                                   horizontal: 16,
                                   vertical: 12,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF1E293B),
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainer,
                                   borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: Row(
+                                child: AdaptiveRow(
                                   children: [
                                     CircleAvatar(
                                       radius: 16,
-                                      backgroundColor: color.withValues(alpha: 0.2),
+                                      backgroundColor: color.withValues(
+                                        alpha: 0.2,
+                                      ),
                                       child: Icon(
                                         getCategoryIconData(item.categoryIcon),
                                         color: color,
                                         size: 18,
                                       ),
                                     ),
-                                    const SizedBox(width: 12),
+                                    SizedBox(width: 12),
                                     Expanded(
                                       child: Column(
                                         crossAxisAlignment:
@@ -296,16 +337,22 @@ class _ReportsTabState extends State<ReportsTab> {
                                         children: [
                                           Text(
                                             item.categoryName,
-                                            style: const TextStyle(
-                                              color: Colors.white,
+                                            style: TextStyle(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurface,
                                               fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                          const SizedBox(height: 2),
+                                          SizedBox(height: 2),
                                           Text(
-                                            '${item.percentage}% tổng chi',
-                                            style: const TextStyle(
-                                              color: Colors.grey,
+                                            context.tr('{0}% tổng chi', [
+                                              item.percentage,
+                                            ]),
+                                            style: TextStyle(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
                                               fontSize: 12,
                                             ),
                                           ),
@@ -313,9 +360,11 @@ class _ReportsTabState extends State<ReportsTab> {
                                       ),
                                     ),
                                     Text(
-                                      '${AmountPrivacy.format(currencyFormatter, item.totalAmount)} VND',
-                                      style: const TextStyle(
-                                        color: Colors.white,
+                                      context.money(item.totalAmount),
+                                      style: TextStyle(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurface,
                                         fontWeight: FontWeight.bold,
                                         fontSize: 14,
                                       ),
@@ -343,9 +392,9 @@ class _ReportsTabState extends State<ReportsTab> {
   ) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xFF1E293B),
+          color: Theme.of(context).colorScheme.surfaceContainer,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: color.withValues(alpha: 0.3)),
         ),
@@ -354,9 +403,12 @@ class _ReportsTabState extends State<ReportsTab> {
           children: [
             Text(
               label,
-              style: const TextStyle(color: Colors.grey, fontSize: 11),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 11,
+              ),
             ),
-            const SizedBox(height: 4),
+            SizedBox(height: 4),
             Text(
               AmountPrivacy.format(formatter, amount),
               style: TextStyle(

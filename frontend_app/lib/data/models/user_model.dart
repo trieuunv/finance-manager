@@ -2,6 +2,7 @@ class UserModel {
   final String? avatarUrl;
   final bool emailVerified;
   final String language;
+  final bool onboardingCompleted;
   final String id;
   final String email;
   final String fullName;
@@ -12,6 +13,7 @@ class UserModel {
     this.avatarUrl,
     this.emailVerified = false,
     this.language = 'vi',
+    this.onboardingCompleted = true,
     required this.id,
     required this.email,
     required this.fullName,
@@ -24,6 +26,7 @@ class UserModel {
       avatarUrl: json['avatarUrl'],
       emailVerified: json['emailVerified'] ?? false,
       language: json['language'] ?? 'vi',
+      onboardingCompleted: json['onboardingCompleted'] ?? true,
       id: json['id'] ?? '',
       email: json['email'] ?? '',
       fullName: json['fullName'] ?? '',
@@ -37,6 +40,7 @@ class UserModel {
       'avatarUrl': avatarUrl,
       'emailVerified': emailVerified,
       'language': language,
+      'onboardingCompleted': onboardingCompleted,
       'id': id,
       'email': email,
       'fullName': fullName,

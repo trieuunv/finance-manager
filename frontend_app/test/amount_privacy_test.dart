@@ -1,3 +1,5 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -156,6 +158,9 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         await tester.pumpWidget(
           MaterialApp(
+            locale: const Locale('vi'),
+            supportedLocales: const [Locale('vi'), Locale('en')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
             builder: (_, child) => AmountPrivacyScope(child: child!),
             home: Scaffold(body: entry.value()),
           ),
@@ -182,6 +187,9 @@ void main() {
       await AmountPrivacy.setHidden(true);
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('vi'),
+          supportedLocales: const [Locale('vi'), Locale('en')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           builder: (_, child) => AmountPrivacyScope(child: child!),
           home: Scaffold(
             body: WalletTransferModal(
@@ -217,6 +225,9 @@ void main() {
       await AmountPrivacy.setHidden(true);
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('vi'),
+          supportedLocales: const [Locale('vi'), Locale('en')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           builder: (_, child) => AmountPrivacyScope(child: child!),
           home: Scaffold(body: AddTransactionModal(onTransactionAdded: () {})),
         ),

@@ -1,3 +1,9 @@
+import '../widgets/adaptive_row.dart';
+import '../../core/services/app_preferences.dart';
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+import '../../core/services/finance_changes.dart';
+import '../widgets/load_error.dart';
 import '../../core/services/amount_privacy.dart';
 
 import 'package:flutter/material.dart';
@@ -17,7 +23,12 @@ class BudgetsTab extends StatefulWidget {
   State<BudgetsTab> createState() => _BudgetsTabState();
 }
 
-class _BudgetsTabState extends State<BudgetsTab> {
+class _BudgetsTabState extends State<BudgetsTab>
+    with FinanceRefresh<BudgetsTab> {
+  Object? _loadError;
+  int _loadGeneration = 0;
+  @override
+  Future<void> refreshFinance() => _loadBudgets();
   bool _isLoading = true;
   int _selectedMonth = DateTime.now().month;
   int _selectedYear = DateTime.now().year;
@@ -32,11 +43,14 @@ class _BudgetsTabState extends State<BudgetsTab> {
   }
 
   Future<void> _loadBudgets() async {
-    setState(() => _isLoading = true);
-    final token = await StorageService.getToken();
-    if (token == null) return;
-
+    final generation = ++_loadGeneration;
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
+      final token = await StorageService.getToken();
+      if (token == null) throw AppFailure(FailureKind.authentication);
       final budgetsRes = await BudgetApiService.getBudgets(
         token: token,
         month: _selectedMonth,
@@ -44,15 +58,18 @@ class _BudgetsTabState extends State<BudgetsTab> {
       );
       final catRes = await CategoryApiService.getCategories(token);
 
-      if (!mounted || !context.mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _budgets = budgetsRes;
         _categories = catRes.where((c) => c.type == 'EXPENSE').toList();
         _isLoading = false;
       });
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
+      if (mounted && generation == _loadGeneration) {
+        setState(() {
+          _isLoading = false;
+          _loadError = e;
+        });
       }
     }
   }
@@ -65,26 +82,30 @@ class _BudgetsTabState extends State<BudgetsTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
-          title: const Text(
-            'Đặt Hạn Mức Ngân Sách',
-            style: TextStyle(color: Colors.white),
+          backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+          title: Text(
+            context.tr('Đặt Hạn Mức Ngân Sách'),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<CategoryModel?>(
                 initialValue: selectedCat,
-                dropdownColor: const Color(0xFF0F172A),
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
-                  labelText: 'Chọn Danh Mục',
-                  labelStyle: TextStyle(color: Colors.grey),
+                dropdownColor: Theme.of(context).colorScheme.surface,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+                decoration: InputDecoration(
+                  labelText: context.tr('Chọn Danh Mục'),
+                  labelStyle: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 items: [
-                  const DropdownMenuItem(
+                  DropdownMenuItem(
                     value: null,
-                    child: Text('Tổng Hạn Mức Tất Cả Danh Mục'),
+                    child: Text(context.tr('Tổng Hạn Mức Tất Cả Danh Mục')),
                   ),
                   ..._categories.map(
                     (c) => DropdownMenuItem(value: c, child: Text(c.name)),
@@ -92,16 +113,26 @@ class _BudgetsTabState extends State<BudgetsTab> {
                 ],
                 onChanged: (val) => setDialogState(() => selectedCat = val),
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               TextField(
                 controller: amountCtrl,
                 obscureText: AmountPrivacy.hidden.value,
                 keyboardType: TextInputType.number,
-                style: const TextStyle(color: Colors.white),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
                 decoration: InputDecoration(
-                  labelText:
-                      'Hạn mức chi tối đa cho tháng $_selectedMonth/$_selectedYear (VND)',
-                  labelStyle: const TextStyle(color: Colors.grey),
+                  labelText: context.tr(
+                    'Hạn mức chi tối đa cho tháng {0}/{1} ({2})',
+                    [
+                      _selectedMonth,
+                      _selectedYear,
+                      AppPreferences.shared.baseCurrency,
+                    ],
+                  ),
+                  labelStyle: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ],
@@ -109,14 +140,19 @@ class _BudgetsTabState extends State<BudgetsTab> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
+              child: Text(
+                context.tr('Hủy'),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0EA5E9),
+                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
               ),
               onPressed: () async {
-                final amount = double.tryParse(amountCtrl.text) ?? 0;
+                final amount = context.parseAmount(amountCtrl.text) ?? 0;
                 if (amount <= 0) return;
 
                 final token = await StorageService.getToken();
@@ -135,8 +171,10 @@ class _BudgetsTabState extends State<BudgetsTab> {
                   Navigator.pop(ctx);
                   _loadBudgets();
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Cập nhật hạn mức ngân sách thành công!'),
+                    SnackBar(
+                      content: Text(
+                        context.tr('Cập nhật hạn mức ngân sách thành công!'),
+                      ),
                       backgroundColor: Colors.green,
                     ),
                   );
@@ -144,15 +182,17 @@ class _BudgetsTabState extends State<BudgetsTab> {
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text(e.toString()),
+                      content: Text(errorMessage(context, e)),
                       backgroundColor: Colors.red,
                     ),
                   );
                 }
               },
-              child: const Text(
-                'Lưu Ngân Sách',
-                style: TextStyle(color: Colors.white),
+              child: Text(
+                context.tr('Lưu Ngân Sách'),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
               ),
             ),
           ],
@@ -170,37 +210,49 @@ class _BudgetsTabState extends State<BudgetsTab> {
       _loadBudgets();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Đã xóa ngân sách'),
+          SnackBar(
+            content: Text(context.tr('Đã xóa ngân sách')),
             backgroundColor: Colors.green,
           ),
         );
       }
-    } catch (_) {}
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(errorMessage(context, error))));
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     AmountPrivacy.watch(context);
-    final currencyFormatter = NumberFormat('#,###', 'vi_VN');
+    if (_loadError != null) {
+      return LoadError(error: _loadError!, onRetry: _loadBudgets);
+    }
+    final currencyFormatter = NumberFormat.simpleCurrency(
+      locale: context.formatLocale,
+      name: AppPreferences.shared.baseCurrency,
+    );
 
     return RefreshIndicator(
       onRefresh: _loadBudgets,
-      color: const Color(0xFF38BDF8),
-      backgroundColor: const Color(0xFF1E293B),
+      color: Theme.of(context).colorScheme.primary,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       child: Column(
         children: [
           // Month Year Selector Header
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            color: const Color(0xFF1E293B),
-            child: Row(
+            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            color: Theme.of(context).colorScheme.surfaceContainer,
+            child: AdaptiveRow(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.arrow_back_ios,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onSurface,
                     size: 18,
                   ),
                   onPressed: () {
@@ -216,17 +268,20 @@ class _BudgetsTabState extends State<BudgetsTab> {
                   },
                 ),
                 Text(
-                  'Ngân Sách Tháng $_selectedMonth / $_selectedYear',
-                  style: const TextStyle(
-                    color: Colors.white,
+                  context.tr('Ngân Sách Tháng {0} / {1}', [
+                    _selectedMonth,
+                    _selectedYear,
+                  ]),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.arrow_forward_ios,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onSurface,
                     size: 18,
                   ),
                   onPressed: () {
@@ -247,27 +302,35 @@ class _BudgetsTabState extends State<BudgetsTab> {
 
           // Action bar
           Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Row(
+            padding: EdgeInsets.all(16.0),
+            child: AdaptiveRow(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Danh Sách Hạn Mức Chi',
+                Text(
+                  context.tr('Danh Sách Hạn Mức Chi'),
                   style: TextStyle(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onSurface,
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
                   ),
                 ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0EA5E9),
+                    backgroundColor: Theme.of(context)
+                        .colorScheme
+                        .primaryContainer,
                   ),
                   onPressed: _openAddBudgetDialog,
-                  icon: const Icon(Icons.add, color: Colors.white, size: 18),
-                  label: const Text(
-                    'Đặt Ngân Sách',
-                    style: TextStyle(color: Colors.white),
+                  icon: Icon(
+                    Icons.add,
+                    color: Theme.of(context).colorScheme.onSurface,
+                    size: 18,
+                  ),
+                  label: Text(
+                    context.tr('Đặt Ngân Sách'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
                   ),
                 ),
               ],
@@ -276,64 +339,77 @@ class _BudgetsTabState extends State<BudgetsTab> {
 
           Expanded(
             child: _isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(color: Color(0xFF38BDF8)),
+                ? Center(
+                    child: CircularProgressIndicator(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   )
                 : _budgets.isEmpty
                 ? Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.pie_chart_outline,
-                          color: Colors.grey,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                           size: 48,
                         ),
-                        const SizedBox(height: 12),
+                        SizedBox(height: 12),
                         Text(
-                          'Chưa có ngân sách cho tháng $_selectedMonth/$_selectedYear',
-                          style: const TextStyle(color: Colors.grey),
+                          context.tr('Chưa có ngân sách cho tháng {0}/{1}', [
+                            _selectedMonth,
+                            _selectedYear,
+                          ]),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
-                        const SizedBox(height: 12),
+                        SizedBox(height: 12),
                         ElevatedButton(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0EA5E9),
+                            backgroundColor: Theme.of(context)
+                                .colorScheme
+                                .primaryContainer,
                           ),
                           onPressed: _openAddBudgetDialog,
-                          child: const Text(
-                            'Thêm Ngân Sách Ngay',
-                            style: TextStyle(color: Colors.white),
+                          child: Text(
+                            context.tr('Thêm Ngân Sách Ngay'),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.onSurface,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: EdgeInsets.symmetric(horizontal: 16),
                     itemCount: _budgets.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    separatorBuilder: (_, _) => SizedBox(height: 12),
                     itemBuilder: (context, index) {
                       final budget = _budgets[index];
                       final catName =
                           budget.category?.name ??
-                          'Tổng Chi Tiêu Tất Cả Danh Mục';
+                          context.tr('Tổng Chi Tiêu Tất Cả Danh Mục');
                       final progress = (budget.percentage / 100).clamp(
                         0.0,
                         1.0,
                       );
 
                       Color statusColor = Colors.greenAccent;
-                      String statusText = 'An toàn (< 80%)';
+                      String statusText = context.tr('An toàn (< 80%)');
                       if (budget.status == 'WARNING') {
                         statusColor = Colors.amberAccent;
-                        statusText = '⚡ Cảnh báo vàng (≥ 80%)';
+                        statusText = context.tr('⚡ Cảnh báo vàng (≥ 80%)');
                       } else if (budget.status == 'DANGER') {
                         statusColor = Colors.redAccent;
-                        statusText = '⚠️ Cảnh báo đỏ (≥ 100%)';
+                        statusText = context.tr('⚠️ Cảnh báo đỏ (≥ 100%)');
                       }
 
                       return Card(
-                        color: const Color(0xFF1E293B),
+                        color: Theme.of(context).colorScheme.surfaceContainer,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                           side: BorderSide(
@@ -342,15 +418,15 @@ class _BudgetsTabState extends State<BudgetsTab> {
                           ),
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.all(16.0),
+                          padding: EdgeInsets.all(16.0),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              AdaptiveRow(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Row(
+                                  AdaptiveRow(
                                     children: [
                                       CircleAvatar(
                                         radius: 16,
@@ -365,11 +441,13 @@ class _BudgetsTabState extends State<BudgetsTab> {
                                           size: 18,
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
+                                      SizedBox(width: 8),
                                       Text(
                                         catName,
-                                        style: const TextStyle(
-                                          color: Colors.white,
+                                        style: TextStyle(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurface,
                                           fontWeight: FontWeight.bold,
                                           fontSize: 15,
                                         ),
@@ -377,48 +455,66 @@ class _BudgetsTabState extends State<BudgetsTab> {
                                     ],
                                   ),
                                   IconButton(
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.delete_outline,
-                                      color: Colors.grey,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
                                       size: 20,
                                     ),
                                     onPressed: () => _deleteBudget(budget.id),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 12),
-                              Row(
+                              SizedBox(height: 12),
+                              AdaptiveRow(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    'Đã dùng: ${AmountPrivacy.format(currencyFormatter, budget.spent)} VND',
-                                    style: const TextStyle(
-                                      color: Colors.white70,
+                                    context.tr('Đã dùng: {0}', [
+                                      AmountPrivacy.format(
+                                        currencyFormatter,
+                                        budget.spent,
+                                      ),
+                                    ]),
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
                                       fontSize: 13,
                                     ),
                                   ),
                                   Text(
-                                    'Hạn mức: ${AmountPrivacy.format(currencyFormatter, budget.amount)} VND',
-                                    style: const TextStyle(
-                                      color: Colors.white70,
+                                    context.tr('Hạn mức: {0}', [
+                                      AmountPrivacy.format(
+                                        currencyFormatter,
+                                        budget.amount,
+                                      ),
+                                    ]),
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
                                       fontSize: 13,
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 8),
+                              SizedBox(height: 8),
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(6),
                                 child: LinearProgressIndicator(
                                   value: progress,
-                                  backgroundColor: const Color(0xFF334155),
+                                  backgroundColor: Theme.of(context)
+                                      .colorScheme
+                                      .outlineVariant,
                                   color: statusColor,
                                   minHeight: 10,
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              Row(
+                              SizedBox(height: 8),
+                              AdaptiveRow(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
@@ -431,7 +527,13 @@ class _BudgetsTabState extends State<BudgetsTab> {
                                     ),
                                   ),
                                   Text(
-                                    'Còn lại: ${AmountPrivacy.format(currencyFormatter, budget.remaining)} VND (${budget.percentage}%)',
+                                    context.tr('Còn lại: {0} ({1}%)', [
+                                      AmountPrivacy.format(
+                                        currencyFormatter,
+                                        budget.remaining,
+                                      ),
+                                      budget.percentage,
+                                    ]),
                                     style: TextStyle(
                                       color: statusColor,
                                       fontWeight: FontWeight.bold,

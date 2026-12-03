@@ -1,3 +1,5 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -52,8 +54,14 @@ Map<String, dynamic> fixture({String role = 'MEMBER'}) => {
   'activities': [],
 };
 
-Widget app(Widget screen) =>
-    AmountPrivacyScope(child: MaterialApp(home: screen));
+Widget app(Widget screen) => AmountPrivacyScope(
+  child: MaterialApp(
+    locale: const Locale('vi'),
+    supportedLocales: const [Locale('vi'), Locale('en')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: screen,
+  ),
+);
 Widget dialogHost(Widget dialog) => app(
   Builder(
     builder: (context) => Scaffold(

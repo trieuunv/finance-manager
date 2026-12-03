@@ -1,3 +1,9 @@
+import '../widgets/adaptive_tile.dart';
+import '../widgets/adaptive_row.dart';
+import '../../core/localization/app_strings.dart';
+import '../../core/network/app_failure.dart';
+import '../../core/services/finance_changes.dart';
+import '../widgets/load_error.dart';
 import '../../core/services/amount_privacy.dart';
 
 import 'package:flutter/material.dart';
@@ -19,7 +25,12 @@ class TransactionsTab extends StatefulWidget {
   State<TransactionsTab> createState() => _TransactionsTabState();
 }
 
-class _TransactionsTabState extends State<TransactionsTab> {
+class _TransactionsTabState extends State<TransactionsTab>
+    with FinanceRefresh<TransactionsTab> {
+  Object? _loadError;
+  int _loadGeneration = 0;
+  @override
+  Future<void> refreshFinance() => _loadInitialData();
   bool _isLoading = true;
   List<TransactionModel> _transactions = [];
   List<WalletModel> _wallets = [];
@@ -37,11 +48,14 @@ class _TransactionsTabState extends State<TransactionsTab> {
   }
 
   Future<void> _loadInitialData() async {
-    setState(() => _isLoading = true);
-    final token = await StorageService.getToken();
-    if (token == null) return;
-
+    final generation = ++_loadGeneration;
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
+      final token = await StorageService.getToken();
+      if (token == null) throw AppFailure(FailureKind.authentication);
       final walletRes = await WalletApiService.getWallets(token);
       final catRes = await CategoryApiService.getCategories(token);
       final txs = await TransactionApiService.getTransactions(
@@ -52,7 +66,7 @@ class _TransactionsTabState extends State<TransactionsTab> {
         type: _selectedType,
       );
 
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _wallets = walletRes.wallets;
         _categories = catRes;
@@ -60,29 +74,16 @@ class _TransactionsTabState extends State<TransactionsTab> {
         _isLoading = false;
       });
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
+      if (mounted && generation == _loadGeneration) {
+        setState(() {
+          _isLoading = false;
+          _loadError = e;
+        });
       }
     }
   }
 
-  Future<void> _fetchTransactions() async {
-    final token = await StorageService.getToken();
-    if (token == null) return;
-
-    try {
-      final txs = await TransactionApiService.getTransactions(
-        token: token,
-        search: _searchController.text.trim(),
-        walletId: _selectedWalletId,
-        categoryId: _selectedCategoryId,
-        type: _selectedType,
-      );
-
-      if (!mounted) return;
-      setState(() => _transactions = txs);
-    } catch (_) {}
-  }
+  Future<void> _fetchTransactions() => _loadInitialData();
 
   Future<void> _deleteTransaction(String id) async {
     final token = await StorageService.getToken();
@@ -93,8 +94,8 @@ class _TransactionsTabState extends State<TransactionsTab> {
       _fetchTransactions();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Đã xóa giao dịch thành công'),
+          SnackBar(
+            content: Text(context.tr('Đã xóa giao dịch thành công')),
             backgroundColor: Colors.green,
           ),
         );
@@ -103,7 +104,7 @@ class _TransactionsTabState extends State<TransactionsTab> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
+            content: Text(errorMessage(context, e)),
             backgroundColor: Colors.red,
           ),
         );
@@ -112,35 +113,52 @@ class _TransactionsTabState extends State<TransactionsTab> {
   }
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     AmountPrivacy.watch(context);
-    final currencyFormatter = NumberFormat('#,###', 'vi_VN');
+    if (_loadError != null) {
+      return LoadError(error: _loadError!, onRetry: _loadInitialData);
+    }
 
     return RefreshIndicator(
       onRefresh: _fetchTransactions,
-      color: const Color(0xFF38BDF8),
-      backgroundColor: const Color(0xFF1E293B),
+      color: Theme.of(context).colorScheme.primary,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       child: Column(
         children: [
           // Search & Filter Header
           Padding(
-            padding: const EdgeInsets.all(16.0),
+            padding: EdgeInsets.all(16.0),
             child: Column(
               children: [
                 TextField(
                   controller: _searchController,
-                  style: const TextStyle(color: Colors.white),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
                   onChanged: (_) => _fetchTransactions(),
                   decoration: InputDecoration(
-                    hintText: 'Tìm kiếm giao dịch theo ghi chú...',
-                    hintStyle: const TextStyle(color: Colors.grey),
-                    prefixIcon: const Icon(
+                    hintText: context.tr('Tìm kiếm giao dịch theo ghi chú...'),
+                    hintStyle: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    prefixIcon: Icon(
                       Icons.search,
-                      color: Color(0xFF38BDF8),
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                     suffixIcon: _searchController.text.isNotEmpty
                         ? IconButton(
-                            icon: const Icon(Icons.clear, color: Colors.grey),
+                            icon: Icon(
+                              Icons.clear,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
                             onPressed: () {
                               _searchController.clear();
                               _fetchTransactions();
@@ -148,49 +166,56 @@ class _TransactionsTabState extends State<TransactionsTab> {
                           )
                         : null,
                     filled: true,
-                    fillColor: const Color(0xFF1E293B),
+                    fillColor: Theme.of(context).colorScheme.surfaceContainer,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
                       borderSide: BorderSide.none,
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                SizedBox(height: 10),
 
                 // Filter chips row
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: Row(
+                  child: AdaptiveRow(
                     children: [
                       // Type Filter
                       DropdownButton<String?>(
                         value: _selectedType,
-                        dropdownColor: const Color(0xFF1E293B),
-                        style: const TextStyle(
-                          color: Colors.white,
+                        dropdownColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainer,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurface,
                           fontSize: 13,
                         ),
-                        underline: const SizedBox(),
-                        hint: const Text(
-                          'Loại Thu/Chi',
-                          style: TextStyle(color: Colors.grey, fontSize: 13),
+                        underline: SizedBox(),
+                        hint: Text(
+                          context.tr('Loại Thu/Chi'),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                            fontSize: 13,
+                          ),
                         ),
-                        items: const [
+                        items: [
                           DropdownMenuItem(
                             value: null,
-                            child: Text('Tất cả loại'),
+                            child: Text(context.tr('Tất cả loại')),
                           ),
                           DropdownMenuItem(
                             value: 'EXPENSE',
-                            child: Text('Chi tiêu (EXPENSE)'),
+                            child: Text(context.tr('Chi tiêu (EXPENSE)')),
                           ),
                           DropdownMenuItem(
                             value: 'INCOME',
-                            child: Text('Thu nhập (INCOME)'),
+                            child: Text(context.tr('Thu nhập (INCOME)')),
                           ),
                           DropdownMenuItem(
                             value: 'TRANSFER',
-                            child: Text('Chuyển khoản (TRANSFER)'),
+                            child: Text(context.tr('Chuyển khoản (TRANSFER)')),
                           ),
                         ],
                         onChanged: (val) {
@@ -198,25 +223,32 @@ class _TransactionsTabState extends State<TransactionsTab> {
                           _fetchTransactions();
                         },
                       ),
-                      const SizedBox(width: 12),
+                      SizedBox(width: 12),
 
                       // Wallet Filter
                       DropdownButton<String?>(
                         value: _selectedWalletId,
-                        dropdownColor: const Color(0xFF1E293B),
-                        style: const TextStyle(
-                          color: Colors.white,
+                        dropdownColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainer,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurface,
                           fontSize: 13,
                         ),
-                        underline: const SizedBox(),
-                        hint: const Text(
-                          'Tất cả ví',
-                          style: TextStyle(color: Colors.grey, fontSize: 13),
+                        underline: SizedBox(),
+                        hint: Text(
+                          context.tr('Tất cả ví'),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                            fontSize: 13,
+                          ),
                         ),
                         items: [
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: null,
-                            child: Text('Tất cả ví'),
+                            child: Text(context.tr('Tất cả ví')),
                           ),
                           ..._wallets.map(
                             (w) => DropdownMenuItem(
@@ -230,25 +262,32 @@ class _TransactionsTabState extends State<TransactionsTab> {
                           _fetchTransactions();
                         },
                       ),
-                      const SizedBox(width: 12),
+                      SizedBox(width: 12),
 
                       // Category Filter
                       DropdownButton<String?>(
                         value: _selectedCategoryId,
-                        dropdownColor: const Color(0xFF1E293B),
-                        style: const TextStyle(
-                          color: Colors.white,
+                        dropdownColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainer,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurface,
                           fontSize: 13,
                         ),
-                        underline: const SizedBox(),
-                        hint: const Text(
-                          'Tất cả danh mục',
-                          style: TextStyle(color: Colors.grey, fontSize: 13),
+                        underline: SizedBox(),
+                        hint: Text(
+                          context.tr('Tất cả danh mục'),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                            fontSize: 13,
+                          ),
                         ),
                         items: [
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: null,
-                            child: Text('Tất cả danh mục'),
+                            child: Text(context.tr('Tất cả danh mục')),
                           ),
                           ..._categories.map(
                             (c) => DropdownMenuItem(
@@ -272,23 +311,24 @@ class _TransactionsTabState extends State<TransactionsTab> {
           // Transactions List
           Expanded(
             child: _isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(color: Color(0xFF38BDF8)),
+                ? Center(
+                    child: CircularProgressIndicator(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   )
                 : _transactions.isEmpty
-                ? const Center(
+                ? Center(
                     child: Text(
-                      'Không tìm thấy giao dịch nào',
-                      style: TextStyle(color: Colors.grey),
+                      context.tr('Không tìm thấy giao dịch nào'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     itemCount: _transactions.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    separatorBuilder: (_, _) => SizedBox(height: 10),
                     itemBuilder: (context, index) {
                       final tx = _transactions[index];
                       final isExpense = tx.type == 'EXPENSE';
@@ -298,7 +338,8 @@ class _TransactionsTabState extends State<TransactionsTab> {
                           : isTransfer
                           ? Colors.amberAccent
                           : Colors.greenAccent;
-                      final dateStr = DateFormat('dd/MM/yyyy HH:mm')
+                      final dateStr = DateFormat.yMd(context.formatLocale)
+                          .add_Hm()
                           .format(tx.transactionDate);
 
                       return Dismissible(
@@ -306,32 +347,51 @@ class _TransactionsTabState extends State<TransactionsTab> {
                         direction: DismissDirection.endToStart,
                         background: Container(
                           alignment: Alignment.centerRight,
-                          padding: const EdgeInsets.only(right: 20),
+                          padding: EdgeInsets.only(right: 20),
                           decoration: BoxDecoration(
                             color: Colors.redAccent,
                             borderRadius: BorderRadius.circular(16),
                           ),
-                          child: const Icon(Icons.delete, color: Colors.white),
+                          child: Icon(
+                            Icons.delete,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
                         ),
                         confirmDismiss: (_) async {
                           return await showDialog(
                             context: context,
                             builder: (ctx) => AlertDialog(
-                              backgroundColor: const Color(0xFF1E293B),
-                              title: const Text(
-                                'Xác nhận xóa',
-                                style: TextStyle(color: Colors.white),
+                              backgroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainer,
+                              title: Text(
+                                context.tr('Xác nhận xóa'),
+                                style: TextStyle(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface,
+                                ),
                               ),
-                              content: const Text(
-                                'Bạn có chắc muốn xóa giao dịch này? Số dư ví sẽ được tự động khôi phục.',
-                                style: TextStyle(color: Colors.grey),
+                              content: Text(
+                                context.tr(
+                                  'Bạn có chắc muốn xóa giao dịch này? Số dư ví sẽ được tự động khôi phục.',
+                                ),
+                                style: TextStyle(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
                               ),
                               actions: [
                                 TextButton(
                                   onPressed: () => Navigator.pop(ctx, false),
-                                  child: const Text(
-                                    'Hủy',
-                                    style: TextStyle(color: Colors.grey),
+                                  child: Text(
+                                    context.tr('Hủy'),
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
                                 ElevatedButton(
@@ -339,9 +399,13 @@ class _TransactionsTabState extends State<TransactionsTab> {
                                     backgroundColor: Colors.redAccent,
                                   ),
                                   onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text(
-                                    'Xóa',
-                                    style: TextStyle(color: Colors.white),
+                                  child: Text(
+                                    context.tr('Xóa'),
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurface,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -350,11 +414,11 @@ class _TransactionsTabState extends State<TransactionsTab> {
                         },
                         onDismissed: (_) => _deleteTransaction(tx.id),
                         child: Card(
-                          color: const Color(0xFF1E293B),
+                          color: Theme.of(context).colorScheme.surfaceContainer,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
                           ),
-                          child: ListTile(
+                          child: AdaptiveTile(
                             leading: CircleAvatar(
                               backgroundColor: color.withValues(alpha: 0.2),
                               child: Icon(
@@ -370,18 +434,28 @@ class _TransactionsTabState extends State<TransactionsTab> {
                             ),
                             title: Text(
                               isTransfer
-                                  ? 'Chuyển tiền nội bộ'
+                                  ? context.tr('Chuyển tiền nội bộ')
                                   : (tx.category?.name ??
-                                        (isExpense ? 'Chi tiêu' : 'Thu nhập')),
-                              style: const TextStyle(
-                                color: Colors.white,
+                                        (isExpense
+                                            ? context.tr('Chi tiêu')
+                                            : context.tr('Thu nhập'))),
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.onSurface,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             subtitle: Text(
-                              'Ví: ${tx.wallet?.name ?? ''}\nNgày: $dateStr${tx.note != null && tx.note!.isNotEmpty ? '\nGhi chú: ${tx.note}' : ''}',
-                              style: const TextStyle(
-                                color: Colors.grey,
+                              context.tr('Ví: {0}\nNgày: {1}{2}', [
+                                tx.wallet?.name ?? '',
+                                dateStr,
+                                tx.note != null && tx.note!.isNotEmpty
+                                    ? context.tr('\nGhi chú: {0}', [tx.note])
+                                    : '',
+                              ]),
+                              style: TextStyle(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                                 fontSize: 12,
                               ),
                             ),
@@ -390,7 +464,7 @@ class _TransactionsTabState extends State<TransactionsTab> {
                                   ? '-'
                                   : isTransfer
                                   ? ''
-                                  : '+'}${AmountPrivacy.format(currencyFormatter, tx.amount)} VND',
+                                  : '+'}${context.money(tx.amount, currency: tx.wallet?.currency)}',
                               style: TextStyle(
                                 color: color,
                                 fontWeight: FontWeight.bold,

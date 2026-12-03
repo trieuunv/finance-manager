@@ -1,4 +1,13 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'core/services/app_preferences.dart';
+import 'core/theme/app_theme.dart';
+import 'core/localization/app_strings.dart';
+import 'core/network/app_failure.dart';
+import 'presentation/screens/onboarding_screen.dart';
+
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'core/services/storage_service.dart';
@@ -13,7 +22,11 @@ final authNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await NotificationCoordinator.shared.initialize();
+  try {
+    await NotificationCoordinator.shared.initialize();
+  } catch (_) {
+    /* Reminders are optional at startup. */
+  }
   runApp(const FinanceManagerApp());
 }
 
@@ -29,18 +42,21 @@ class FinanceManagerApp extends StatelessWidget {
         (_) => false,
       );
     };
-    return MaterialApp(
-      navigatorKey: authNavigatorKey,
-      builder: (_, child) => AmountPrivacyScope(child: child!),
-      title: 'Finance Manager',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0F172A),
-        primarySwatch: Colors.blue,
-        useMaterial3: true,
+    return ListenableBuilder(
+      listenable: AppPreferences.shared,
+      builder: (context, _) => MaterialApp(
+        navigatorKey: authNavigatorKey,
+        builder: (_, child) => AmountPrivacyScope(child: child!),
+        title: 'Finance Manager',
+        debugShowCheckedModeBanner: false,
+        theme: appTheme(Brightness.light),
+        darkTheme: appTheme(Brightness.dark),
+        themeMode: AppPreferences.shared.themeMode,
+        locale: AppPreferences.shared.locale,
+        supportedLocales: const [Locale('vi'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: const AuthSplashWrapper(),
       ),
-      home: const AuthSplashWrapper(),
     );
   }
 }
@@ -62,24 +78,35 @@ class _AuthSplashWrapperState extends State<AuthSplashWrapper> {
   String? _authError;
   Future<void> _checkInitialAuth() async {
     try {
+      await AppPreferences.shared.load();
       await AmountPrivacy.load();
       if (await ApiClient.shared.restoreSession()) {
         final token = await StorageService.getToken();
         final user = await AuthApiService.getMe(token!);
         await StorageService.saveUser(user);
-        try { await NotificationCoordinator.shared.start(user.id); } catch (_) { /* Auth restoration stays available when reminders are offline. */ }
+        await AppPreferences.shared.useAccountDefaults(
+          language: user.language,
+          currency: user.baseCurrency,
+        );
+        try {
+          await NotificationCoordinator.shared.start(user.id);
+        } catch (_) {
+          /* Auth restoration stays available when reminders are offline. */
+        }
         if (!mounted) return;
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (_) => HomeScreen(user: user)),
+          MaterialPageRoute(
+            builder: (_) => user.onboardingCompleted
+                ? HomeScreen(user: user)
+                : OnboardingScreen(user: user),
+          ),
         );
         return;
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(
-          () => _authError = 'Không thể khôi phục phiên an toàn. Hãy kiểm tra kết nối và kho bảo mật của thiết bị rồi thử lại.',
-        );
+        setState(() => _authError = errorMessage(context, error));
       }
       return;
     }
@@ -107,7 +134,7 @@ class _AuthSplashWrapperState extends State<AuthSplashWrapper> {
                         setState(() => _authError = null);
                         _checkInitialAuth();
                       },
-                      child: const Text('Thử lại'),
+                      child: Text(context.tr('Thử lại')),
                     ),
                   ],
                 ),
