@@ -85,3 +85,21 @@ export class UnlinkAppleDto {
   @MaxLength(72)
   currentPassword: string;
 }
+
+export class GoogleLoginDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(10000)
+  idToken: string;
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  fullName?: string;
+}
+
+export class LinkGoogleDto extends GoogleLoginDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(72)
+  currentPassword: string;
+}

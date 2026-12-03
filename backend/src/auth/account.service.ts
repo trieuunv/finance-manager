@@ -18,6 +18,8 @@ import * as nodemailer from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AppleLoginDto,
+  GoogleLoginDto,
+  LinkGoogleDto,
   ChangePasswordDto,
   LinkAppleDto,
   UpdateProfileDto,
@@ -48,6 +50,11 @@ export class AccountService {
     private config: ConfigService,
     private security: SecurityService,
   ) {}
+
+  private googleKeysCache: {
+    keys: (JsonWebKey & { kid: string; alg: string })[];
+    expiresAt: number;
+  } | null = null;
 
   updateProfile(userId: string, dto: UpdateProfileDto) {
     return this.prisma.user.update({
@@ -320,11 +327,194 @@ export class AccountService {
       throw new UnauthorizedException('Apple ID không khớp với tài khoản này');
   }
 
+  async verifyGoogleDeletionIdentity(userId: string, dto: GoogleLoginDto) {
+    const claims = await this.verifyGoogle(dto);
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { googleSubject: true },
+    });
+    if (!user.googleSubject || user.googleSubject !== claims.sub)
+      throw new UnauthorizedException(
+        'Google ID không khớp với tài khoản này',
+      );
+  }
+
   async signInMethods(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
     });
-    return { password: !!user.password, apple: !!user.appleSubject };
+    return {
+      password: !!user.password,
+      apple: !!user.appleSubject,
+      google: !!user.googleSubject,
+    };
+  }
+
+  private async verifyGoogle(dto: GoogleLoginDto) {
+    const audience = this.config.get<string>('GOOGLE_CLIENT_ID');
+    if (!audience)
+      throw new ServiceUnavailableException('Chưa cấu hình Google Sign-In');
+    let header: { alg?: unknown; kid?: unknown };
+    try {
+      header = JSON.parse(
+        Buffer.from(dto.idToken.split('.')[0], 'base64url').toString(),
+      ) as { alg?: unknown; kid?: unknown };
+    } catch {
+      throw new UnauthorizedException(
+        'Thông tin đăng nhập Google không hợp lệ',
+      );
+    }
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string')
+      throw new UnauthorizedException('Thông tin đăng nhập Google không hợp lệ');
+
+    let keys = this.googleKeysCache;
+    if (!keys || keys.expiresAt <= Date.now()) {
+      try {
+        const response = await fetch(
+          'https://www.googleapis.com/oauth2/v3/certs',
+          { signal: AbortSignal.timeout(5000) },
+        );
+        if (!response.ok) throw new Error('Google keys request failed');
+        const body = (await response.json()) as {
+          keys?: (JsonWebKey & { kid: string; alg: string })[];
+        };
+        if (!Array.isArray(body.keys)) throw new Error('Invalid Google keys');
+        const maxAge = Number(
+          response.headers.get('cache-control')?.match(/max-age=(\d+)/)?.[1],
+        );
+        keys = {
+          keys: body.keys,
+          expiresAt: Date.now() + (Number.isFinite(maxAge) && maxAge > 0
+            ? Math.min(maxAge, 21600) * 1000
+            : 300_000),
+        };
+        this.googleKeysCache = keys;
+      } catch {
+        throw new ServiceUnavailableException(
+          'Không thể xác minh với Google lúc này. Vui lòng thử lại.',
+        );
+      }
+    }
+    const jwk = keys.keys.find((key) => key.kid === header.kid && key.alg === 'RS256');
+    if (!jwk)
+      throw new UnauthorizedException('Thông tin đăng nhập Google không hợp lệ');
+
+    let claims: {
+      sub: string;
+      email?: string;
+      email_verified?: boolean | string;
+      name?: string;
+      picture?: string;
+    };
+    try {
+      const publicKey = createPublicKey({ key: jwk, format: 'jwk' }).export({
+        type: 'spki',
+        format: 'pem',
+      });
+      claims = await this.jwt.verifyAsync(dto.idToken, {
+        secret: publicKey,
+        algorithms: ['RS256'],
+        issuer: ['accounts.google.com', 'https://accounts.google.com'],
+        audience,
+      });
+    } catch {
+      throw new UnauthorizedException(
+        'Thông tin đăng nhập Google không hợp lệ',
+      );
+    }
+    if (
+      !claims.sub ||
+      !claims.email ||
+      ![true, 'true'].includes(claims.email_verified!)
+    )
+      throw new UnauthorizedException(
+        'Google chưa xác minh email của tài khoản này',
+      );
+    return claims;
+  }
+
+  async googleLogin(dto: GoogleLoginDto, device: DeviceInfo = defaultDevice) {
+    const claims = await this.verifyGoogle(dto);
+    let user = await this.prisma.user.findUnique({
+      where: { googleSubject: claims.sub },
+      select: profileSelect,
+    });
+    if (!user) {
+      try {
+        user = await this.prisma.user.create({
+          data: {
+            googleSubject: claims.sub,
+            email: claims.email!.toLowerCase(),
+            emailVerified: true,
+            fullName:
+              claims.name?.trim() || dto.fullName?.trim() || 'Người dùng Google',
+            avatarUrl: claims.picture,
+            wallets: {
+              create: {
+                name: 'Ví Tiền Mặt',
+                type: 'CASH',
+                balance: 0,
+                currency: 'VND',
+              },
+            },
+          },
+          select: profileSelect,
+        });
+      } catch (error) {
+        if ((error as { code?: string })?.code === 'P2002')
+          throw new ConflictException(
+            'Tài khoản đã tồn tại. Vui lòng đăng nhập bằng phương thức ban đầu',
+          );
+        throw error;
+      }
+    }
+    return this.security.authenticate(user.id, device, 'google');
+  }
+
+  async linkGoogle(userId: string, dto: LinkGoogleDto) {
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
+    if (
+      !user.password ||
+      !(await bcrypt.compare(dto.currentPassword, user.password))
+    )
+      throw new UnauthorizedException('Mật khẩu hiện tại không chính xác');
+    const claims = await this.verifyGoogle(dto);
+    if (user.googleSubject && user.googleSubject !== claims.sub)
+      throw new ConflictException(
+        'Vui lòng gỡ Google hiện tại trước khi liên kết tài khoản khác',
+      );
+    try {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { googleSubject: claims.sub, sessionVersion: { increment: 1 } },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002')
+        throw new ConflictException(
+          'Tài khoản Google đã được liên kết với người dùng khác',
+        );
+      throw error;
+    }
+    return { message: 'Liên kết Google thành công. Vui lòng đăng nhập lại.' };
+  }
+
+  async unlinkGoogle(userId: string, currentPassword: string) {
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
+    if (!user.password)
+      throw new BadRequestException(
+        'Không thể gỡ phương thức đăng nhập cuối cùng. Hãy tạo mật khẩu qua email khôi phục trước',
+      );
+    if (!(await bcrypt.compare(currentPassword, user.password)))
+      throw new UnauthorizedException('Mật khẩu hiện tại không chính xác');
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { googleSubject: null, sessionVersion: { increment: 1 } },
+    });
+    return { message: 'Đã gỡ Google. Vui lòng đăng nhập lại.' };
   }
 
   async linkApple(userId: string, dto: LinkAppleDto) {
