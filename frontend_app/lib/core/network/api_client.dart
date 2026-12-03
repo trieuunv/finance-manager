@@ -1,16 +1,23 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../constants/api_constants.dart';
 import '../services/storage_service.dart';
+import 'app_failure.dart';
+import '../services/finance_changes.dart';
 import 'platform_client.dart'
     if (dart.library.js_interop) 'platform_client_web.dart';
 
 class ApiClient extends http.BaseClient {
-  ApiClient({http.Client? inner}) : _inner = inner ?? createPlatformClient();
+  ApiClient({
+    http.Client? inner,
+    this.requestTimeout = const Duration(seconds: 30),
+  }) : _inner = inner ?? createPlatformClient();
   final http.Client _inner;
+  final Duration requestTimeout;
   static ApiClient shared = ApiClient();
   static VoidCallback? onSessionExpired;
   Future<bool>? _refreshing;
@@ -67,7 +74,40 @@ class ApiClient extends http.BaseClient {
           ..followRedirects = false
           ..headers.addAll(clientHeaders)
           ..body = jsonEncode(data);
-    return http.Response.fromStream(await _inner.send(request));
+    return http.Response.fromStream(await _sendBounded(request));
+  }
+
+  Future<http.StreamedResponse> _sendBounded(http.BaseRequest request) async {
+    try {
+      // Buffer within the deadline too: receiving headers alone is not completion.
+      final response = await (() async {
+        final streamed = await _inner.send(request);
+        final bytes = await streamed.stream.toBytes();
+        return http.StreamedResponse(
+          Stream.value(bytes),
+          streamed.statusCode,
+          headers: streamed.headers,
+          reasonPhrase: streamed.reasonPhrase,
+          request: request,
+        );
+      })().timeout(requestTimeout);
+      if (response.statusCode >= 500) {
+        throw const AppFailure(FailureKind.server);
+      }
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          !['GET', 'HEAD', 'OPTIONS'].contains(request.method) &&
+          (RegExp(r'/(wallets|transactions|budgets|data)(/|$)')
+                  .hasMatch(request.url.path) ||
+              request.url.path.endsWith('/auth/me'))) {
+        FinanceChanges.publish();
+      }
+      return response;
+    } on TimeoutException {
+      throw const AppFailure(FailureKind.timeout);
+    } on http.ClientException {
+      throw const AppFailure(FailureKind.network);
+    }
   }
 
   @override
@@ -95,7 +135,7 @@ class ApiClient extends http.BaseClient {
         ..followRedirects = false
         ..headers.addAll(headers)
         ..bodyBytes = bytes;
-      return _inner.send(copy);
+      return _sendBounded(copy);
     }
 
     final response = await attempt();
