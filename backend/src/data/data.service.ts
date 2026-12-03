@@ -836,9 +836,13 @@ export class DataService {
         identityToken: body.identityToken,
         nonce: body.nonce,
       });
+    } else if (body.googleIdToken) {
+      await this.accounts.verifyGoogleDeletionIdentity(userId, {
+        idToken: body.googleIdToken,
+      });
     } else {
       throw new UnauthorizedException(
-        'Cần xác minh lại bằng mật khẩu hoặc Apple ID đã liên kết',
+        'Cần xác minh lại bằng mật khẩu hoặc tài khoản Google/Apple đã liên kết',
       );
     }
     await this.prisma.$transaction(async (tx) => {
