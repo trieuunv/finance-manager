@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
+import { UpdateCategoryDto } from './dto/update-category.dto';
 import { TransactionType } from '@prisma/client';
 import { suggestCategories } from './category-suggestion';
 
@@ -87,48 +88,42 @@ export class CategoriesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async seedDefaultCategories(userId: string) {
-    const existingCount = await this.prisma.category.count({
-      where: { userId },
-    });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}), hashtext('default_categories'))`;
+      const existingCount = await tx.category.count({ where: { userId } });
+      if (existingCount > 0) return;
 
-    if (existingCount > 0) return;
-
-    for (const cat of DEFAULT_CATEGORIES) {
-      const parent = await this.prisma.category.create({
-        data: {
-          userId,
-          name: cat.name,
-          icon: cat.icon,
-          color: cat.color,
-          type: cat.type,
-        },
-      });
-
-      for (const sub of cat.subs) {
-        await this.prisma.category.create({
-          data: {
-            userId,
-            name: sub.name,
-            icon: sub.icon,
-            color: sub.color,
-            type: cat.type,
-            parentId: parent.id,
-          },
+      for (const cat of DEFAULT_CATEGORIES) {
+        const parent = await tx.category.create({
+          data: { userId, name: cat.name, icon: cat.icon, color: cat.color, type: cat.type },
         });
+        if (cat.subs.length) {
+          await tx.category.createMany({
+            data: cat.subs.map((sub) => ({
+              userId,
+              name: sub.name,
+              icon: sub.icon,
+              color: sub.color,
+              type: cat.type,
+              parentId: parent.id,
+            })),
+          });
+        }
       }
-    }
+    });
   }
 
-  async findAll(userId: string) {
+  async findAll(userId: string, includeArchived = false) {
     await this.seedDefaultCategories(userId);
 
     const categories = await this.prisma.category.findMany({
       where: {
-        userId,
+        OR: [{ userId }, { userId: null }],
         parentId: null,
+        isArchived: includeArchived ? undefined : false,
       },
       include: {
-        children: true,
+        children: { where: { isArchived: includeArchived ? undefined : false }, orderBy: { name: 'asc' } },
       },
       orderBy: { name: 'asc' },
     });
@@ -136,7 +131,7 @@ export class CategoriesService {
     const serialized = categories.map((cat) => ({
       ...cat,
       isDefault: cat.userId === null,
-      subCategories: cat.children.map((sub) => ({
+      subCategories: cat.children.filter((sub) => sub.userId === cat.userId).map((sub) => ({
         ...sub,
         isDefault: sub.userId === null,
         subCategories: [],
@@ -150,16 +145,17 @@ export class CategoriesService {
   }
 
   async create(userId: string, dto: CreateCategoryDto) {
+    const type = dto.type || TransactionType.EXPENSE;
     if (dto.parentId) {
       const parent = await this.prisma.category.findFirst({
-        where: { id: dto.parentId, userId },
+        where: { id: dto.parentId, userId, isArchived: false },
       });
       if (!parent) {
         throw new NotFoundException('Danh mục cha không tồn tại');
       }
+      if (parent.parentId) throw new BadRequestException('Danh mục con không thể có danh mục con khác');
+      if (parent.type !== type) throw new BadRequestException('Danh mục con phải cùng loại thu/chi với danh mục cha');
     }
-
-    const type = (dto.type as TransactionType) || TransactionType.EXPENSE;
 
     const category = await this.prisma.category.create({
       data: {
@@ -185,6 +181,63 @@ export class CategoriesService {
     };
   }
 
+  async update(userId: string, id: string, dto: UpdateCategoryDto) {
+    const existing = await this.prisma.category.findFirst({ where: { id, userId } });
+    if (!existing) throw new NotFoundException('Danh mục không tồn tại');
+
+    const nextType = dto.type ?? existing.type;
+    const nextParentId = dto.parentId === undefined ? existing.parentId : dto.parentId;
+    if (dto.type && dto.type !== existing.type) {
+      const childIds = (await this.prisma.category.findMany({ where: { parentId: id }, select: { id: true } })).map((item) => item.id);
+      const ids = [id, ...childIds];
+      const [transactions, budgets, recurring] = await Promise.all([
+        this.prisma.transaction.count({ where: { categoryId: { in: ids } } }),
+        this.prisma.budget.count({ where: { categoryId: { in: ids } } }),
+        this.prisma.recurringTransaction.count({ where: { categoryId: { in: ids } } }),
+      ]);
+      if (transactions || budgets || recurring) {
+        throw new BadRequestException('Không thể đổi loại danh mục đã được sử dụng; hãy tạo danh mục mới');
+      }
+    }
+    if (nextParentId) {
+      if (nextParentId === id) throw new BadRequestException('Danh mục không thể là cha của chính nó');
+      const parent = await this.prisma.category.findFirst({ where: { id: nextParentId, userId, isArchived: false } });
+      if (!parent) throw new NotFoundException('Danh mục cha không tồn tại');
+      if (parent.parentId) throw new BadRequestException('Chỉ hỗ trợ tối đa hai cấp danh mục');
+      if (parent.type !== nextType) throw new BadRequestException('Danh mục con phải cùng loại thu/chi với danh mục cha');
+    }
+
+    const isArchived = dto.isArchived ?? existing.isArchived;
+    if (isArchived && !existing.isArchived) {
+      const children = await this.prisma.category.count({ where: { parentId: id, isArchived: false } });
+      if (children) throw new BadRequestException('Hãy lưu trữ danh mục con trước khi lưu trữ danh mục cha');
+    }
+    if (!isArchived && existing.isArchived && existing.parentId) {
+      const parent = await this.prisma.category.findFirst({ where: { id: existing.parentId, userId, isArchived: false } });
+      if (!parent) throw new BadRequestException('Hãy khôi phục danh mục cha trước');
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.category.update({
+        where: { id },
+        data: {
+          name: dto.name?.trim(),
+          icon: dto.icon,
+          color: dto.color,
+          type: dto.type,
+          parentId: dto.parentId,
+          isArchived: dto.isArchived,
+        },
+        include: { children: true },
+      });
+      if (dto.type && dto.type !== existing.type && !existing.parentId) {
+        await tx.category.updateMany({ where: { parentId: id }, data: { type: dto.type } });
+      }
+      return updated;
+    });
+    return { success: true, data: { ...result, isDefault: false, subCategories: result.children.map((child) => ({ ...child, isDefault: false, subCategories: [] })) } };
+  }
+
   async remove(userId: string, id: string) {
     const category = await this.prisma.category.findFirst({
       where: { id, userId },
@@ -197,6 +250,15 @@ export class CategoriesService {
 
     if (category.children && category.children.length > 0) {
       throw new BadRequestException('Không thể xóa danh mục cha khi vẫn còn danh mục con');
+    }
+
+    const [transactions, budgets, recurring] = await Promise.all([
+      this.prisma.transaction.count({ where: { categoryId: id } }),
+      this.prisma.budget.count({ where: { categoryId: id } }),
+      this.prisma.recurringTransaction.count({ where: { categoryId: id } }),
+    ]);
+    if (transactions || budgets || recurring) {
+      throw new BadRequestException('Danh mục đã được sử dụng; hãy lưu trữ để giữ lại lịch sử');
     }
 
     await this.prisma.category.delete({
