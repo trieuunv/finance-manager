@@ -9,7 +9,7 @@ const makePrisma = () => ({
     update: jest.fn(),
     delete: jest.fn(),
   },
-  category: { findFirst: jest.fn() },
+  category: { findFirst: jest.fn(), findMany: jest.fn() },
   transaction: { aggregate: jest.fn() },
 });
 
@@ -19,6 +19,7 @@ describe('BudgetsService', () => {
 
   beforeEach(() => {
     prisma = makePrisma();
+    prisma.category.findMany.mockResolvedValue([]);
     service = new BudgetsService(prisma as any);
   });
 
@@ -49,6 +50,20 @@ describe('BudgetsService', () => {
 
     it('handles no spending', async () => {
       expect((await run(null)).spent).toBe(0);
+    });
+
+    it('includes active child category spending in a parent budget', async () => {
+      prisma.budget.findMany.mockResolvedValue([{ id: 'b1', categoryId: 'parent', limitAmount: 1000 }]);
+      prisma.category.findMany.mockResolvedValue([{ id: 'child' }]);
+      prisma.transaction.aggregate.mockResolvedValue({ _sum: { amount: 325 } });
+
+      await service.findAll('u1', 5, 2026);
+
+      expect(prisma.transaction.aggregate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ categoryId: { in: ['parent', 'child'] } }),
+        }),
+      );
     });
   });
 
