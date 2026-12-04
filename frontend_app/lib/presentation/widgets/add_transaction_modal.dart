@@ -266,7 +266,13 @@ class _AddTransactionModalState extends State<AddTransactionModal> {
   Widget build(BuildContext context) {
     AmountPrivacy.watch(context);
     final filteredCategories = _categories
-        .where((c) => c.type == _transactionType)
+        .where((c) => c.type == _transactionType && !c.isArchived)
+        .expand(
+          (category) => [
+            category,
+            ...category.subCategories.where((child) => !child.isArchived),
+          ],
+        )
         .toList();
 
     return Container(
@@ -492,7 +498,9 @@ class _AddTransactionModalState extends State<AddTransactionModal> {
                                     ),
                                     SizedBox(height: 4),
                                     Text(
-                                      cat.name,
+                                      cat.parentId == null
+                                          ? cat.name
+                                          : '${_categories.firstWhere((parent) => parent.id == cat.parentId).name} · ${cat.name}',
                                       style: TextStyle(
                                         color: Theme.of(context)
                                             .colorScheme

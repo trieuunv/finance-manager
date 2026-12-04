@@ -19,6 +19,7 @@ import '../../core/services/amount_privacy.dart';
 import '../../core/notifications/notification_coordinator.dart';
 import '../../data/services/notification_api_service.dart';
 import 'notifications_screen.dart';
+import 'categories_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final UserModel user;
@@ -161,6 +162,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           builder: (_) => NotificationsScreen(userId: _user.id),
                         ),
                       );
+                    case 'categories':
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const CategoriesScreen(),
+                        ),
+                      );
                     case 'security':
                       await Navigator.push(
                         context,
@@ -189,6 +197,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   PopupMenuItem(
                     value: 'notifications',
                     child: Text(context.tr('Thông báo và lịch nhắc')),
+                  ),
+                  PopupMenuItem(
+                    value: 'categories',
+                    child: Text(context.tr('Quản lý danh mục')),
                   ),
                   PopupMenuItem(
                     value: 'logout',

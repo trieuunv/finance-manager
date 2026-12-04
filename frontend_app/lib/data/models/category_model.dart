@@ -7,6 +7,7 @@ class CategoryModel {
   final String type; // EXPENSE, INCOME
   final String? parentId;
   final bool isDefault;
+  final bool isArchived;
   final List<CategoryModel> subCategories;
 
   CategoryModel({
@@ -18,6 +19,7 @@ class CategoryModel {
     required this.type,
     this.parentId,
     required this.isDefault,
+    this.isArchived = false,
     this.subCategories = const [],
   });
 
@@ -36,6 +38,7 @@ class CategoryModel {
       type: json['type'] ?? 'EXPENSE',
       parentId: json['parentId'],
       isDefault: json['isDefault'] ?? false,
+      isArchived: json['isArchived'] ?? false,
       subCategories: subsList,
     );
   }

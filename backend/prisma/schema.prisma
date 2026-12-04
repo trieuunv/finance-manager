@@ -135,6 +135,7 @@ model Category {
   type                  TransactionType        @default(EXPENSE)
   icon                  String                 @default("category")
   color                 String                 @default("#4CAF50")
+  isArchived            Boolean                @default(false)
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
 

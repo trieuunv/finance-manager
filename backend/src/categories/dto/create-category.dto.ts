@@ -1,23 +1,25 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsHexColor, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class CreateCategoryDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(60)
   name: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(40)
   icon?: string;
 
-  @IsString()
+  @IsHexColor()
   @IsOptional()
   color?: string;
 
-  @IsString()
+  @IsIn(['EXPENSE', 'INCOME'])
   @IsOptional()
-  type?: string; // EXPENSE, INCOME
+  type?: 'EXPENSE' | 'INCOME';
 
   @IsString()
   @IsOptional()
-  parentId?: string;
+  parentId?: string | null;
 }

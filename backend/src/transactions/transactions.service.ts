@@ -106,6 +106,7 @@ export class TransactionsService {
     }
 
     const txType = (dto.type as TransactionType) || TransactionType.EXPENSE;
+    await this.validateCategory(userId, dto.categoryId, txType);
 
     if (txType === TransactionType.EXPENSE && Number(wallet.balance) < dto.amount) {
       throw new BadRequestException('Số dư trong ví không đủ để thực hiện chi tiêu');
@@ -193,16 +194,34 @@ export class TransactionsService {
     if (txType === TransactionType.EXPENSE && dto.categoryId) {
       const month = transactionDate.getMonth() + 1;
       const year = transactionDate.getFullYear();
+      const selectedCategory = await this.prisma.category.findUnique({
+        where: { id: dto.categoryId },
+        select: { id: true, parentId: true },
+      });
+      const budgetCategoryId = selectedCategory?.parentId ?? dto.categoryId;
+      const childCategories = await this.prisma.category.findMany({
+        where: { parentId: budgetCategoryId, isArchived: false },
+        select: { id: true },
+      });
+      const budgetCategoryIds = [budgetCategoryId, ...childCategories.map((item) => item.id)];
 
-      const budget = await this.prisma.budget.findFirst({
+      const parentBudget = await this.prisma.budget.findFirst({
         where: {
           userId,
-          categoryId: dto.categoryId,
+          categoryId: budgetCategoryId,
           month,
           year,
         },
         include: { category: true },
       });
+      const childBudget = parentBudget || !selectedCategory?.parentId
+        ? null
+        : await this.prisma.budget.findFirst({
+            where: { userId, categoryId: dto.categoryId, month, year },
+            include: { category: true },
+          });
+      const budget = parentBudget ?? childBudget;
+      const spentCategoryIds = parentBudget ? budgetCategoryIds : [dto.categoryId];
 
       if (budget) {
         const startOfMonth = new Date(year, month - 1, 1);
@@ -211,7 +230,7 @@ export class TransactionsService {
         const totalExpenseAgg = await this.prisma.transaction.aggregate({
           where: {
             userId,
-            categoryId: dto.categoryId,
+            categoryId: { in: spentCategoryIds },
             type: TransactionType.EXPENSE,
             transactionDate: {
               gte: startOfMonth,
@@ -276,6 +295,13 @@ export class TransactionsService {
 
     const newType = dto.type ? (dto.type as TransactionType) : existing.type;
     const newAmount = dto.amount !== undefined ? dto.amount : existingAmount;
+    if (dto.categoryId !== undefined || dto.type !== undefined) {
+      await this.validateCategory(
+        userId,
+        dto.categoryId !== undefined ? dto.categoryId : existing.categoryId,
+        newType,
+      );
+    }
 
     const updated = await this.prisma.transaction.update({
       where: { id },
@@ -341,5 +367,24 @@ export class TransactionsService {
     await this.prisma.transaction.delete({ where: { id } });
 
     return { success: true, message: 'Đã xóa giao dịch và khôi phục số dư ví' };
+  }
+
+  private async validateCategory(
+    userId: string,
+    categoryId: string | null | undefined,
+    transactionType: TransactionType,
+  ) {
+    if (!categoryId) return;
+    if (transactionType === TransactionType.TRANSFER) {
+      throw new BadRequestException('Giao dịch chuyển khoản không dùng danh mục thu/chi');
+    }
+    const category = await this.prisma.category.findFirst({
+      where: { id: categoryId, OR: [{ userId }, { userId: null }], isArchived: false },
+      select: { id: true, type: true },
+    });
+    if (!category) throw new NotFoundException('Danh mục không tồn tại hoặc đã lưu trữ');
+    if (category.type !== transactionType) {
+      throw new BadRequestException('Loại danh mục không khớp với loại giao dịch');
+    }
   }
 }

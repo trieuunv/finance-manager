@@ -23,7 +23,7 @@ export class ReportsService {
         },
       },
       include: {
-        category: true,
+        category: { include: { parent: true } },
       },
     });
 
@@ -46,10 +46,11 @@ export class ReportsService {
       } else if (t.type === TransactionType.EXPENSE) {
         totalExpense += amount;
 
-        const catName = t.category?.name || 'Khác';
-        const catIcon = t.category?.icon || 'category';
-        const catColor = t.category?.color || '#38BDF8';
-        const catId = t.categoryId || 'other';
+        const category = t.category?.parent ?? t.category;
+        const catName = category?.name || 'Khác';
+        const catIcon = category?.icon || 'category';
+        const catColor = category?.color || '#38BDF8';
+        const catId = category?.id || 'other';
 
         if (!categoryMap[catId]) {
           categoryMap[catId] = {
@@ -113,7 +114,7 @@ export class ReportsService {
 
     const transactions = await this.prisma.transaction.findMany({
       where,
-      include: { category: true },
+      include: { category: { include: { parent: true } } },
     });
 
     let totalIncome = 0;
@@ -132,8 +133,9 @@ export class ReportsService {
         totalIncome += amount;
       } else if (t.type === TransactionType.EXPENSE) {
         totalExpense += amount;
-        const catName = t.category?.name || 'Khác';
-        const catId = t.categoryId || 'other';
+        const category = t.category?.parent ?? t.category;
+        const catName = category?.name || 'Khác';
+        const catId = category?.id || 'other';
 
         if (!categoryMap[catId]) {
           categoryMap[catId] = {
