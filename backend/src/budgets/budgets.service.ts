@@ -7,6 +7,14 @@ import { TransactionType } from '@prisma/client';
 export class BudgetsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async categoryTreeIds(categoryId: string): Promise<string[]> {
+    const children = await this.prisma.category.findMany({
+      where: { parentId: categoryId, isArchived: false },
+      select: { id: true },
+    });
+    return [categoryId, ...children.map((category) => category.id)];
+  }
+
   private serialize(b: any, spent: number) {
     const limit = Number(b.limitAmount);
     const percentage = limit > 0 ? Math.round((spent / limit) * 10000) / 100 : 0;
@@ -51,7 +59,7 @@ export class BudgetsService {
         const agg = await this.prisma.transaction.aggregate({
           where: {
             userId,
-            categoryId: b.categoryId,
+            categoryId: { in: await this.categoryTreeIds(b.categoryId) },
             type: TransactionType.EXPENSE,
             transactionDate: {
               gte: startOfMonth,
@@ -83,7 +91,7 @@ export class BudgetsService {
     }
 
     const category = await this.prisma.category.findFirst({
-      where: { id: dto.categoryId },
+      where: { id: dto.categoryId, OR: [{ userId }, { userId: null }], isArchived: false, type: TransactionType.EXPENSE },
     });
     if (!category) {
       throw new NotFoundException('Danh mục không tồn tại');
@@ -129,7 +137,7 @@ export class BudgetsService {
     const agg = await this.prisma.transaction.aggregate({
       where: {
         userId,
-        categoryId: dto.categoryId,
+        categoryId: { in: await this.categoryTreeIds(dto.categoryId) },
         type: TransactionType.EXPENSE,
         transactionDate: {
           gte: startOfMonth,
