@@ -4,6 +4,8 @@ import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { TransactionType } from '@prisma/client';
 import { serializeWallet } from '../common/utils/serialize';
+import { TransactionQueryDto } from './dto/transaction-query.dto';
+import { transactionQuery } from './transaction-query';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 
 const TRANSACTION_INCLUDE = {
@@ -33,49 +35,14 @@ export class TransactionsService {
 
   async findAll(
     userId: string,
-    query: {
-      startDate?: string;
-      endDate?: string;
-      walletId?: string;
-      categoryId?: string;
-      type?: string;
-      search?: string;
-      limit?: number;
-    },
+    query: TransactionQueryDto,
   ) {
-    const where: any = { userId };
-
-    if (query.walletId) {
-      where.walletId = query.walletId;
-    }
-
-    if (query.categoryId) {
-      where.categoryId = query.categoryId;
-    }
-
-    if (query.type) {
-      where.type = query.type as TransactionType;
-    }
-
-    if (query.startDate || query.endDate) {
-      where.transactionDate = {};
-      if (query.startDate) {
-        where.transactionDate.gte = new Date(query.startDate);
-      }
-      if (query.endDate) {
-        where.transactionDate.lte = new Date(query.endDate);
-      }
-    }
-
-    if (query.search) {
-      where.note = { contains: query.search, mode: 'insensitive' };
-    }
-
+    const { where, orderBy } = transactionQuery(userId, query);
     const transactions = await this.prisma.transaction.findMany({
       where,
       include: TRANSACTION_INCLUDE,
-      orderBy: { transactionDate: 'desc' },
-      take: query.limit ? Number(query.limit) : undefined,
+      orderBy,
+      take: query.limit,
     });
 
     return {

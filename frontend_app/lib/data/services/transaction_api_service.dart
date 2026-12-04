@@ -4,6 +4,7 @@ import '../../core/network/api_client.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/network/api_headers.dart';
 import '../models/transaction_model.dart';
+import '../models/transaction_filters.dart';
 
 class TransactionCreateResult {
   final TransactionModel transaction;
@@ -27,8 +28,9 @@ class TransactionApiService {
     String? type,
     String? search,
     int? limit,
+    TransactionFilters? filters,
   }) async {
-    final queryParams = <String, String>{};
+    final queryParams = filters?.toQuery() ?? <String, String>{};
     if (startDate != null && startDate.isNotEmpty) {
       queryParams['startDate'] = startDate;
     }

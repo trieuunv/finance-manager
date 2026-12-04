@@ -97,6 +97,7 @@ class ApiClient extends http.BaseClient {
       if (response.statusCode >= 200 &&
           response.statusCode < 300 &&
           !['GET', 'HEAD', 'OPTIONS'].contains(request.method) &&
+          !request.url.path.contains('/transactions/saved-searches') &&
           (RegExp(r'/(wallets|transactions|budgets|data)(/|$)')
                   .hasMatch(request.url.path) ||
               request.url.path.endsWith('/auth/me'))) {

@@ -99,6 +99,13 @@ New accounts can name their first wallet, choose a base currency, and set an ope
 
 See [user experience and rollout](documents/user-experience.md) for API behavior, migration requirements, and validation. Run `npm run test:onboarding:integration` in `backend` for isolated PostgreSQL checks and `flutter test` in `frontend_app` for UI checks.
 
+## Transaction search
+
+Transaction history also supports advanced date/amount/currency filters, stable
+date/amount sorting, and named searches saved to each account. See
+[transaction search](documents/transaction-search.md) for usage, API contracts,
+the `20261204000000_saved_searches` migration, and validation commands.
+
 ## Family / Groups
 
 Open **Trang chủ → Gia đình & Nhóm** to create a shared space. Each group has one currency, shared funds, monthly budgets, equal expense splits, settlement suggestions, partial repayments, and an activity history. Invitations appear in the recipient's app, expire after seven days, and require a verified email to view or accept. No invitation email is sent automatically.
