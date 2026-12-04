@@ -90,6 +90,7 @@ model User {
   wallets               Wallet[]
   categories            Category[]
   transactions          Transaction[]
+  savedSearches         SavedSearch[]
   budgets               Budget[]
   tags                  Tag[]
   savingsGoals          SavingsGoal[]
@@ -102,6 +103,19 @@ model User {
   groupMemberships      GroupMember[]
 
   @@map("users")
+}
+
+model SavedSearch {
+  id        String   @id @default(uuid())
+  userId    String
+  name      String
+  filters   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, name])
+  @@map("saved_searches")
 }
 
 model Wallet {

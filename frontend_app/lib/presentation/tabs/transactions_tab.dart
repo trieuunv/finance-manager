@@ -1,5 +1,9 @@
 import '../widgets/adaptive_tile.dart';
-import '../widgets/adaptive_row.dart';
+
+import 'dart:async';
+
+import '../../data/models/transaction_filters.dart';
+import '../widgets/transaction_search_controls.dart';
 import '../../core/localization/app_strings.dart';
 import '../../core/network/app_failure.dart';
 import '../../core/services/finance_changes.dart';
@@ -36,10 +40,28 @@ class _TransactionsTabState extends State<TransactionsTab>
   List<WalletModel> _wallets = [];
   List<CategoryModel> _categories = [];
 
-  final TextEditingController _searchController = TextEditingController();
-  String? _selectedWalletId;
-  String? _selectedCategoryId;
-  String? _selectedType; // EXPENSE, INCOME, TRANSFER
+  TransactionFilters _filters = const TransactionFilters();
+  Timer? _searchDebounce;
+
+  void _changeFilters(TransactionFilters filters) {
+    final typing = filters.search != _filters.search;
+    _searchDebounce?.cancel();
+    // Invalidate pending responses immediately, including during the debounce.
+    _loadGeneration++;
+    setState(() {
+      _filters = filters;
+      _loadError = null;
+      _isLoading = true;
+    });
+    if (typing) {
+      _searchDebounce = Timer(
+        const Duration(milliseconds: 300),
+        _fetchTransactions,
+      );
+    } else {
+      _fetchTransactions();
+    }
+  }
 
   @override
   void initState() {
@@ -48,7 +70,9 @@ class _TransactionsTabState extends State<TransactionsTab>
   }
 
   Future<void> _loadInitialData() async {
+    _searchDebounce?.cancel();
     final generation = ++_loadGeneration;
+    final filters = _filters;
     setState(() {
       _isLoading = true;
       _loadError = null;
@@ -60,10 +84,7 @@ class _TransactionsTabState extends State<TransactionsTab>
       final catRes = await CategoryApiService.getCategories(token);
       final txs = await TransactionApiService.getTransactions(
         token: token,
-        search: _searchController.text.trim(),
-        walletId: _selectedWalletId,
-        categoryId: _selectedCategoryId,
-        type: _selectedType,
+        filters: filters,
       );
 
       if (!mounted || generation != _loadGeneration) return;
@@ -114,211 +135,31 @@ class _TransactionsTabState extends State<TransactionsTab>
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     AmountPrivacy.watch(context);
-    if (_loadError != null) {
-      return LoadError(error: _loadError!, onRetry: _loadInitialData);
-    }
-
     return RefreshIndicator(
       onRefresh: _fetchTransactions,
       color: Theme.of(context).colorScheme.primary,
       backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       child: Column(
         children: [
-          // Search & Filter Header
-          Padding(
-            padding: EdgeInsets.all(16.0),
-            child: Column(
-              children: [
-                TextField(
-                  controller: _searchController,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                  onChanged: (_) => _fetchTransactions(),
-                  decoration: InputDecoration(
-                    hintText: context.tr('Tìm kiếm giao dịch theo ghi chú...'),
-                    hintStyle: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    prefixIcon: Icon(
-                      Icons.search,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            icon: Icon(
-                              Icons.clear,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                            onPressed: () {
-                              _searchController.clear();
-                              _fetchTransactions();
-                            },
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: Theme.of(context).colorScheme.surfaceContainer,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-                SizedBox(height: 10),
-
-                // Filter chips row
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: AdaptiveRow(
-                    children: [
-                      // Type Filter
-                      DropdownButton<String?>(
-                        value: _selectedType,
-                        dropdownColor: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainer,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurface,
-                          fontSize: 13,
-                        ),
-                        underline: SizedBox(),
-                        hint: Text(
-                          context.tr('Loại Thu/Chi'),
-                          style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                            fontSize: 13,
-                          ),
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: null,
-                            child: Text(context.tr('Tất cả loại')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'EXPENSE',
-                            child: Text(context.tr('Chi tiêu (EXPENSE)')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'INCOME',
-                            child: Text(context.tr('Thu nhập (INCOME)')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'TRANSFER',
-                            child: Text(context.tr('Chuyển khoản (TRANSFER)')),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          setState(() => _selectedType = val);
-                          _fetchTransactions();
-                        },
-                      ),
-                      SizedBox(width: 12),
-
-                      // Wallet Filter
-                      DropdownButton<String?>(
-                        value: _selectedWalletId,
-                        dropdownColor: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainer,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurface,
-                          fontSize: 13,
-                        ),
-                        underline: SizedBox(),
-                        hint: Text(
-                          context.tr('Tất cả ví'),
-                          style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                            fontSize: 13,
-                          ),
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: null,
-                            child: Text(context.tr('Tất cả ví')),
-                          ),
-                          ..._wallets.map(
-                            (w) => DropdownMenuItem(
-                              value: w.id,
-                              child: Text(w.name),
-                            ),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          setState(() => _selectedWalletId = val);
-                          _fetchTransactions();
-                        },
-                      ),
-                      SizedBox(width: 12),
-
-                      // Category Filter
-                      DropdownButton<String?>(
-                        value: _selectedCategoryId,
-                        dropdownColor: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainer,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurface,
-                          fontSize: 13,
-                        ),
-                        underline: SizedBox(),
-                        hint: Text(
-                          context.tr('Tất cả danh mục'),
-                          style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                            fontSize: 13,
-                          ),
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: null,
-                            child: Text(context.tr('Tất cả danh mục')),
-                          ),
-                          ..._categories
-                              .expand(
-                                (parent) => [parent, ...parent.subCategories],
-                              )
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Text(
-                                    c.parentId == null
-                                        ? c.name
-                                        : '${_categories.firstWhere((parent) => parent.id == c.parentId).name} · ${c.name}',
-                                  ),
-                                ),
-                              ),
-                        ],
-                        onChanged: (val) {
-                          setState(() => _selectedCategoryId = val);
-                          _fetchTransactions();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          TransactionSearchControls(
+            filters: _filters,
+            wallets: _wallets,
+            categories: _categories,
+            onChanged: _changeFilters,
           ),
 
           // Transactions List
           Expanded(
-            child: _isLoading
+            child: _loadError != null
+                ? LoadError(error: _loadError!, onRetry: _loadInitialData)
+                : _isLoading
                 ? Center(
                     child: CircularProgressIndicator(
                       color: Theme.of(context).colorScheme.primary,
@@ -334,6 +175,7 @@ class _TransactionsTabState extends State<TransactionsTab>
                     ),
                   )
                 : ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     itemCount: _transactions.length,
                     separatorBuilder: (_, _) => SizedBox(height: 10),

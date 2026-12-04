@@ -416,6 +416,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.receipt_long_outlined).first);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'retained filter');
+      await tester.pump(const Duration(milliseconds: 350));
       await loaded(tester);
       final before = Map<String, int>.from(reads);
       for (final method in ['POST', 'PATCH', 'DELETE']) {
