@@ -6,9 +6,14 @@ import '../../core/network/api_headers.dart';
 import '../models/category_model.dart';
 
 class CategoryApiService {
-  static Future<List<CategoryModel>> getCategories(String token) async {
+  static Future<List<CategoryModel>> getCategories(
+    String token, {
+    bool includeArchived = false,
+  }) async {
     final response = await ApiClient.shared.get(
-      Uri.parse(ApiConstants.categories),
+      Uri.parse(
+        '${ApiConstants.categories}${includeArchived ? '?includeArchived=true' : ''}',
+      ),
       headers: ApiHeaders.auth(token),
     );
 
@@ -20,6 +25,21 @@ class CategoryApiService {
     } else {
       throw Exception(resData['message'] ?? 'Không thể lấy danh sách danh mục');
     }
+  }
+
+  static Future<CategoryModel> updateCategory({
+    required String token,
+    required String id,
+    Map<String, dynamic> changes = const {},
+  }) async {
+    final response = await ApiClient.shared.patch(
+      Uri.parse('${ApiConstants.categories}/$id'),
+      headers: ApiHeaders.auth(token),
+      body: jsonEncode(changes),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200) return CategoryModel.fromJson(data['data']);
+    throw Exception(data['message'] ?? 'Không thể cập nhật danh mục');
   }
 
   static Future<CategoryModel> createCategory({
