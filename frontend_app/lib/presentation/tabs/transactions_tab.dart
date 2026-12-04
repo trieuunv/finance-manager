@@ -289,12 +289,20 @@ class _TransactionsTabState extends State<TransactionsTab>
                             value: null,
                             child: Text(context.tr('Tất cả danh mục')),
                           ),
-                          ..._categories.map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(c.name),
-                            ),
-                          ),
+                          ..._categories
+                              .expand(
+                                (parent) => [parent, ...parent.subCategories],
+                              )
+                              .map(
+                                (c) => DropdownMenuItem(
+                                  value: c.id,
+                                  child: Text(
+                                    c.parentId == null
+                                        ? c.name
+                                        : '${_categories.firstWhere((parent) => parent.id == c.parentId).name} · ${c.name}',
+                                  ),
+                                ),
+                              ),
                         ],
                         onChanged: (val) {
                           setState(() => _selectedCategoryId = val);
