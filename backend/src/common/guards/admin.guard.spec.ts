@@ -1,31 +1,42 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import { UserRole, UserStatus } from '@prisma/client';
 import { AdminGuard } from './admin.guard';
 
-jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
+export const requestContext = (user: unknown) =>
+  ({
+    switchToHttp: () => ({ getRequest: () => ({ user }) }),
+  }) as unknown as ExecutionContext;
 
-describe('AdminGuard', () => {
-  const guard = new AdminGuard({ get: () => 'admin@example.com' } as any);
-  const context = (user: any) =>
-    ({ switchToHttp: () => ({ getRequest: () => ({ user }) }) }) as any;
-  it('rejects an unverified allowlisted email', () => {
-    expect(() =>
-      guard.canActivate(
-        context({ email: 'admin@example.com', emailVerified: false }),
-      ),
-    ).toThrow(ForbiddenException);
-  });
-  it('allows a verified allowlisted email', () => {
-    expect(
-      guard.canActivate(
-        context({ email: 'admin@example.com', emailVerified: true }),
-      ),
-    ).toBe(true);
-  });
-  it('rejects verified users outside the allowlist', () => {
-    expect(() =>
-      guard.canActivate(
-        context({ email: 'other@example.com', emailVerified: true }),
-      ),
-    ).toThrow(ForbiddenException);
-  });
+describe('database-backed AdminGuard', () => {
+  const guard = new AdminGuard();
+  it.each([UserRole.ADMIN, UserRole.SUPER_ADMIN])(
+    'allows active verified %s',
+    (role) => {
+      expect(
+        guard.canActivate(
+          requestContext({
+            role,
+            status: UserStatus.ACTIVE,
+            emailVerified: true,
+          }),
+        ),
+      ).toBe(true);
+    },
+  );
+  it.each([
+    undefined,
+    {},
+    { email: 'admin@example.com', emailVerified: true },
+    { role: UserRole.USER, status: UserStatus.ACTIVE, emailVerified: true },
+    { role: UserRole.ADMIN, status: UserStatus.ACTIVE, emailVerified: false },
+    { role: UserRole.ADMIN, status: UserStatus.SUSPENDED, emailVerified: true },
+    { role: 'OWNER', status: UserStatus.ACTIVE, emailVerified: true },
+  ])(
+    'denies missing/invalid roles, unverified and suspended accounts: %j',
+    (user) => {
+      expect(() => guard.canActivate(requestContext(user))).toThrow(
+        ForbiddenException,
+      );
+    },
+  );
 });

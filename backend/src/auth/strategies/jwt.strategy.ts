@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../prisma/prisma.service';
+import { UserStatus } from '@prisma/client';
 
 export interface JwtPayload {
   sub: string;
@@ -44,6 +45,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       where: { id: payload.sub },
       select: {
         id: true,
+        role: true,
+        status: true,
         sessionVersion: true,
         emailVerified: true,
         twoFactorEnabled: true,
@@ -56,6 +59,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     if (
       !user ||
+      user.status === UserStatus.SUSPENDED ||
       user.sessionVersion !== payload.version ||
       (user.twoFactorEnabled && !session.mfaVerifiedAt)
     ) {

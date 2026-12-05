@@ -1,6 +1,12 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpsertExchangeRateDto } from './dto/upsert-exchange-rate.dto';
+import { AuthUser } from '../common/decorators/current-user.decorator';
+import {
+  adminTransaction,
+  auditAdmin,
+} from '../common/security/admin-transaction';
+import { Permission } from '../common/security/permissions';
 
 export interface RateLookup {
   /** Latest rate for each "from->to" pair on or before the requested date. */
@@ -22,29 +28,62 @@ export function convertAmount(
   return null;
 }
 
-const toDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+const toDay = (d: Date) =>
+  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 
 @Injectable()
 export class ExchangeRatesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async upsert(dto: UpsertExchangeRateDto) {
+  async upsert(dto: UpsertExchangeRateDto, actor: AuthUser) {
     const fromCurrency = dto.fromCurrency.toUpperCase();
     const toCurrency = (dto.toCurrency || 'VND').toUpperCase();
     if (fromCurrency === toCurrency) {
       throw new BadRequestException('Hai loại tiền tệ phải khác nhau');
     }
-    const effectiveDate = toDay(dto.effectiveDate ? new Date(dto.effectiveDate) : new Date());
+    const effectiveDate = toDay(
+      dto.effectiveDate ? new Date(dto.effectiveDate) : new Date(),
+    );
 
-    const row = await this.prisma.exchangeRate.upsert({
-      where: {
-        fromCurrency_toCurrency_effectiveDate: { fromCurrency, toCurrency, effectiveDate },
+    return adminTransaction(
+      this.prisma,
+      actor,
+      Permission.RatesManage,
+      async (tx) => {
+        const key = { fromCurrency, toCurrency, effectiveDate };
+        const before = await tx.exchangeRate.findUnique({
+          where: { fromCurrency_toCurrency_effectiveDate: key },
+        });
+        const row = await tx.exchangeRate.upsert({
+          where: {
+            fromCurrency_toCurrency_effectiveDate: {
+              fromCurrency,
+              toCurrency,
+              effectiveDate,
+            },
+          },
+          create: { fromCurrency, toCurrency, rate: dto.rate, effectiveDate },
+          update: { rate: dto.rate },
+        });
+
+        await auditAdmin(
+          tx,
+          actor,
+          'EXCHANGE_RATE_UPDATED',
+          'EXCHANGE_RATE',
+          row.id,
+          'Update global exchange rate',
+          before ? { rate: Number(before.rate) } : undefined,
+          {
+            fromCurrency,
+            toCurrency,
+            effectiveDate: effectiveDate.toISOString(),
+            rate: Number(row.rate),
+          },
+        );
+        return { success: true, data: { ...row, rate: Number(row.rate) } };
       },
-      create: { fromCurrency, toCurrency, rate: dto.rate, effectiveDate },
-      update: { rate: dto.rate },
-    });
-
-    return { success: true, data: { ...row, rate: Number(row.rate) } };
+    );
   }
 
   async list(from?: string, to?: string) {
@@ -56,11 +95,17 @@ export class ExchangeRatesService {
       orderBy: { effectiveDate: 'desc' },
       take: 200,
     });
-    return { success: true, data: rows.map((r) => ({ ...r, rate: Number(r.rate) })) };
+    return {
+      success: true,
+      data: rows.map((r) => ({ ...r, rate: Number(r.rate) })),
+    };
   }
 
   /** Loads latest rates (on or before `date`) for the given currencies into a lookup. */
-  async loadLookup(currencies: string[], date: Date = new Date()): Promise<RateLookup> {
+  async loadLookup(
+    currencies: string[],
+    date: Date = new Date(),
+  ): Promise<RateLookup> {
     const list = [...new Set(currencies.map((c) => c.toUpperCase()))];
     const rows = list.length
       ? await this.prisma.exchangeRate.findMany({
@@ -77,7 +122,9 @@ export class ExchangeRatesService {
       const key = `${r.fromCurrency}->${r.toCurrency}`;
       if (!map.has(key)) map.set(key, Number(r.rate)); // rows are newest-first
     }
-    return { find: (f, t) => map.get(`${f.toUpperCase()}->${t.toUpperCase()}`) ?? null };
+    return {
+      find: (f, t) => map.get(`${f.toUpperCase()}->${t.toUpperCase()}`) ?? null,
+    };
   }
 
   async convert(amount: number, from: string, to: string, date?: Date) {

@@ -1,0 +1,817 @@
+// Uses a throwaway local database; never modifies the configured application database.
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { readFile, writeFile, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
+const require = createRequire(import.meta.url);
+try {
+  process.loadEnvFile('.env');
+} catch {
+  /* CI supplies configuration. */
+}
+const { PrismaClient } = require('@prisma/client');
+const source = new URL(
+  process.env.ADMIN_TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? '',
+);
+assert.ok(
+  ['localhost', '127.0.0.1', '::1', '[::1]'].includes(source.hostname),
+  'Requires local PostgreSQL',
+);
+const suffix = randomBytes(8).toString('hex');
+const databaseName = `fm_admin_test_${suffix}`;
+const baselineFile = join(tmpdir(), `fm-admin-baseline-${suffix}.prisma`);
+const masterUrl = new URL(source);
+masterUrl.pathname = '/postgres';
+masterUrl.search = '';
+const testUrl = new URL(source);
+testUrl.pathname = `/${databaseName}`;
+testUrl.search = '';
+const master = new PrismaClient({ datasourceUrl: masterUrl.toString() });
+let created = false,
+  database,
+  app;
+let stage = 'create database and apply admin RBAC migration';
+function prismaCommand(args) {
+  const result = spawnSync(
+    process.execPath,
+    ['node_modules/prisma/build/index.js', ...args],
+    {
+      env: { ...process.env, DATABASE_URL: testUrl.toString() },
+      encoding: 'utf8',
+      timeout: 60000,
+    },
+  );
+  assert.equal(
+    result.status,
+    0,
+    `Isolated Prisma ${args[0]} failed: ${result.stderr.replaceAll(testUrl.toString(), '[test database]')}`,
+  );
+}
+try {
+  await master.$executeRawUnsafe(`CREATE DATABASE "${databaseName}"`);
+  created = true;
+  const baseline = (await readFile('prisma/schema.prisma', 'utf8'))
+    .replace(/model AdminAuditLog \{[\s\S]*?^\}/m, '')
+    .replace(/enum UserRole \{[\s\S]*?^\}/m, '')
+    .replace(/enum UserStatus \{[\s\S]*?^\}/m, '')
+    .replace(/^\s*role\s+UserRole.*$/m, '')
+    .replace(/^\s*status\s+UserStatus.*$/m, '');
+  await writeFile(baselineFile, baseline);
+  prismaCommand(['db', 'push', '--schema', baselineFile, '--skip-generate']);
+  database = new PrismaClient({ datasourceUrl: testUrl.toString() });
+  await database.$executeRaw`INSERT INTO users (id, email, "fullName", "updatedAt") VALUES ('legacy-admin-candidate', 'legacy@example.invalid', 'Legacy', NOW())`;
+  prismaCommand([
+    'db',
+    'execute',
+    '--schema',
+    'prisma/schema.prisma',
+    '--file',
+    'prisma/migrations/20261205000000_admin_rbac/migration.sql',
+  ]);
+  process.env.DATABASE_URL = testUrl.toString();
+  const migrated = await database.user.findUnique({
+    where: { id: 'legacy-admin-candidate' },
+  });
+  assert.equal(migrated.role, 'USER');
+  assert.equal(migrated.status, 'ACTIVE');
+  await database.$disconnect();
+  process.env.JWT_SECRET = randomBytes(32).toString('hex');
+  process.env.MFA_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+  process.env.SMTP_HOST = '';
+  process.env.MAIL_FROM = '';
+  process.env.FCM_ENABLED = 'false';
+  process.env.NODE_ENV = 'test';
+  process.env.ADMIN_EMAILS = 'ordinary@example.invalid';
+  const { NestFactory } = require('@nestjs/core');
+  const { ValidationPipe } = require('@nestjs/common');
+  const { AppModule } = require('../dist/app.module.js');
+  app = await NestFactory.create(AppModule, { logger: false });
+  app.setGlobalPrefix('api/v1');
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      forbidNonWhitelisted: true,
+    }),
+  );
+  await app.listen(0, '127.0.0.1');
+  // Keep operational fixture rows stable; background-worker behavior has separate tests.
+  const { SchedulerRegistry } = require('@nestjs/schedule');
+  for (const job of app.get(SchedulerRegistry).getCronJobs().values())
+    job.stop();
+  database = new PrismaClient({ datasourceUrl: testUrl.toString() });
+  const base = `${await app.getUrl()}/api/v1`;
+  const password = 'FixturePassword!123';
+  async function call(path, session, body, method) {
+    const response = await fetch(`${base}/${path}`, {
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
+      headers: {
+        'Content-Type': 'application/json',
+        Connection: 'close',
+        ...(session ? { Authorization: `Bearer ${session.accessToken}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return {
+      status: response.status,
+      data: await response.json(),
+      cacheControl: response.headers.get('cache-control'),
+    };
+  }
+  async function ok(path, session, body, method) {
+    const response = await call(path, session, body, method);
+    assert.ok(
+      response.status < 300,
+      `${path}: ${response.status} ${JSON.stringify(response.data)}`,
+    );
+    return response.data;
+  }
+  async function register(name) {
+    const session = await ok('auth/register', null, {
+      email: `${name}@example.invalid`,
+      fullName: name,
+      password,
+    });
+    await database.user.update({
+      where: { id: session.user.id },
+      data: { emailVerified: true },
+    });
+    return session;
+  }
+
+  stage = 'migration defaults and explicit bootstrap';
+  const { JwtService } = require('@nestjs/jwt');
+  const { tokenHash } = require('../dist/auth/session.service.js');
+  const jwt = app.get(JwtService);
+  const login = (session) =>
+    ok('auth/login', null, { email: session.user.email, password });
+  const root = await register('root');
+  const ordinary = await register('ordinary');
+  assert.equal(root.user.role, 'USER');
+  assert.equal(root.user.status, 'ACTIVE');
+  const bootstrap = (email) =>
+    spawnSync(
+      process.execPath,
+      ['scripts/bootstrap-admin.mjs', '--email', email],
+      {
+        env: { ...process.env, DATABASE_URL: testUrl.toString() },
+        encoding: 'utf8',
+        timeout: 60000,
+      },
+    );
+  await database.user.update({
+    where: { id: root.user.id },
+    data: { emailVerified: false },
+  });
+  assert.notEqual(bootstrap(root.user.email).status, 0);
+  assert.equal(await database.adminAuditLog.count(), 0);
+  await database.user.update({
+    where: { id: root.user.id },
+    data: { emailVerified: true },
+  });
+  const promoted = bootstrap(root.user.email);
+  assert.equal(
+    promoted.status,
+    0,
+    promoted.stderr.replaceAll(testUrl.toString(), '[test database]'),
+  );
+  assert.notEqual(bootstrap(ordinary.user.email).status, 0);
+  assert.equal((await call('admin/me', root)).status, 401);
+  let superAdmin = await login(root);
+  assert.equal(superAdmin.user.role, 'SUPER_ADMIN');
+  assert.equal((await call('admin/me', superAdmin)).cacheControl, 'no-store');
+
+  stage = 'guard matrix, token claims, mass assignment and response privacy';
+  const routes = [
+    ['admin/me'],
+    ['admin/overview'],
+    ['admin/operations'],
+    ['admin/users'],
+    [`admin/users/${ordinary.user.id}`],
+    ['admin/audit-logs'],
+    ['admin/categories'],
+    [
+      `admin/users/${ordinary.user.id}/role`,
+      { role: 'ADMIN', reason: 'Denied probe' },
+      'PATCH',
+    ],
+    [
+      `admin/users/${ordinary.user.id}/status`,
+      { status: 'SUSPENDED', reason: 'Denied probe' },
+      'PATCH',
+    ],
+    [
+      `admin/users/${ordinary.user.id}/revoke-sessions`,
+      { reason: 'Denied probe' },
+    ],
+    [
+      'admin/categories',
+      { name: 'Probe', type: 'EXPENSE', reason: 'Denied probe' },
+    ],
+    [
+      'admin/categories/not-found',
+      { name: 'Probe', reason: 'Denied probe' },
+      'PATCH',
+    ],
+    ['exchange-rates', { fromCurrency: 'USD', toCurrency: 'VND', rate: 25000 }],
+  ];
+  for (const [path, body, method] of routes) {
+    assert.equal((await call(path, null, body, method)).status, 401, path);
+    assert.equal((await call(path, ordinary, body, method)).status, 403, path);
+  }
+  const forgedClaims = {
+    accessToken: jwt.sign(
+      {
+        sub: ordinary.user.id,
+        sid: ordinary.sessionId,
+        purpose: 'access',
+        version: 0,
+        role: 'SUPER_ADMIN',
+      },
+      { expiresIn: 900 },
+    ),
+  };
+  assert.equal((await call('admin/overview', forgedClaims)).status, 403);
+  assert.equal(
+    (
+      await call('auth/register', null, {
+        email: 'injected@example.invalid',
+        password,
+        fullName: 'Injected',
+        role: 'SUPER_ADMIN',
+      })
+    ).status,
+    400,
+  );
+  for (const body of [
+    { role: 'ADMIN' },
+    { status: 'ACTIVE' },
+    { emailVerified: true },
+  ]) {
+    assert.equal((await call('auth/me', ordinary, body, 'PATCH')).status, 400);
+  }
+  const list = await ok(
+    'admin/users?search=ordinary&limit=1&page=1',
+    superAdmin,
+  );
+  assert.equal(list.meta.total, 1);
+  assert.equal(list.data[0].id, ordinary.user.id);
+  for (const key of [
+    'password',
+    'twoFactorSecret',
+    'pendingTwoFactorSecret',
+    'appleSubject',
+    'googleSubject',
+    'sessionVersion',
+    'authSessions',
+    'wallets',
+    'transactions',
+  ])
+    assert.ok(!(key in list.data[0]), key);
+  for (const query of [
+    'limit=101',
+    'page=0',
+    'limit=x',
+    'role=OWNER',
+    'status=DELETED',
+    'password=x',
+  ]) {
+    assert.equal(
+      (await call(`admin/users?${query}`, superAdmin)).status,
+      400,
+      query,
+    );
+  }
+  assert.equal((await call('admin/users/not-found', superAdmin)).status, 404);
+  const overview = (await ok('admin/overview', superAdmin)).data;
+  assert.ok(
+    Object.values(overview).every(
+      (value) => Number.isInteger(value) && value >= 0,
+    ),
+  );
+
+  stage =
+    'operational snapshots, valid sessions and notification aggregate privacy';
+  const beforeOperations = (await ok('admin/operations?days=7', superAdmin))
+    .data;
+  const metricsNow = new Date();
+  const normalVersion = (
+    await database.user.findUnique({ where: { id: ordinary.user.id } })
+  ).sessionVersion;
+  const sessionInput = {
+    userId: ordinary.user.id,
+    userVersion: normalVersion,
+    deviceLabel: 'Metrics fixture',
+    userAgent: '',
+    authMethod: 'password',
+    expiresAt: new Date(Date.now() + 600000),
+  };
+  await database.authSession.create({ data: sessionInput });
+  await database.authSession.create({
+    data: { ...sessionInput, expiresAt: new Date(0) },
+  });
+  await database.authSession.create({
+    data: { ...sessionInput, revokedAt: metricsNow },
+  });
+  await database.authSession.create({
+    data: { ...sessionInput, userVersion: normalVersion + 100 },
+  });
+  await database.user.update({
+    where: { id: 'legacy-admin-candidate' },
+    data: { status: 'SUSPENDED' },
+  });
+  await database.authSession.create({
+    data: { ...sessionInput, userId: 'legacy-admin-candidate', userVersion: 0 },
+  });
+  const mfaUser = await database.user.create({
+    data: {
+      email: 'metrics-mfa@example.invalid',
+      fullName: 'Metrics MFA',
+      twoFactorEnabled: true,
+    },
+  });
+  await database.authSession.create({
+    data: { ...sessionInput, userId: mfaUser.id, userVersion: 0 },
+  });
+  const metricsDevice = await database.notificationDevice.create({
+    data: {
+      userId: ordinary.user.id,
+      sessionId: ordinary.sessionId,
+      installationId: 'metrics-device',
+      platform: 'android',
+      permission: 'granted',
+      enabled: false,
+    },
+  });
+  for (const [key, status, cancelled] of [
+    ['pending', 'PENDING', false],
+    ['unknown', 'UNKNOWN', false],
+    ['cancelled', 'UNKNOWN', true],
+  ]) {
+    const event = await database.notificationEvent.create({
+      data: {
+        userId: ordinary.user.id,
+        eventKey: `metrics-${key}`,
+        category: 'ENTRY',
+        scheduledFor: metricsNow,
+        deliverAt: metricsNow,
+        title: 'PRIVATE_OPERATIONS_TITLE',
+        body: 'PRIVATE_OPERATIONS_BODY',
+        cancelledAt: cancelled ? metricsNow : null,
+      },
+    });
+    await database.notificationDelivery.create({
+      data: { eventId: event.id, deviceId: metricsDevice.id, status },
+    });
+  }
+  const operations = (await ok('admin/operations?days=7', superAdmin)).data;
+  assert.equal(
+    operations.summary.validSessions,
+    beforeOperations.summary.validSessions + 1,
+  );
+  assert.equal(operations.deliveries.pending, 1);
+  assert.equal(operations.deliveries.attention, 1);
+  assert.equal(operations.series.length, 7);
+  assert.ok(operations.summary.newUsers >= 3);
+  assert.equal(operations.timeZone, 'UTC');
+  assert.equal(
+    operations.summary.newUsers,
+    operations.series.reduce((sum, row) => sum + row.newUsers, 0),
+  );
+  assert.ok(
+    operations.series.every((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.day)),
+  );
+  assert.ok(!JSON.stringify(operations).includes('PRIVATE_OPERATIONS'));
+  assert.equal(
+    (await ok('admin/operations?days=30', superAdmin)).data.series.length,
+    30,
+  );
+  for (const query of [
+    'days=1',
+    'days=365',
+    'days=unknown',
+    'userId=another',
+  ]) {
+    assert.equal(
+      (await call(`admin/operations?${query}`, superAdmin)).status,
+      400,
+    );
+  }
+
+  stage =
+    'verified role grants, permission boundaries and immediate session revocation';
+  const staff = await register('staff');
+  const unverified = await register('unverified');
+  await database.user.update({
+    where: { id: unverified.user.id },
+    data: { emailVerified: false, role: 'ADMIN' },
+  });
+  assert.equal((await call('admin/me', unverified)).status, 403);
+  assert.equal(
+    (
+      await call(
+        `admin/users/${unverified.user.id}/role`,
+        superAdmin,
+        { role: 'SUPER_ADMIN', reason: 'Unverified promotion' },
+        'PATCH',
+      )
+    ).status,
+    400,
+  );
+  const device = await database.notificationDevice.create({
+    data: {
+      userId: staff.user.id,
+      sessionId: staff.sessionId,
+      installationId: 'admin-fixture',
+      platform: 'android',
+      permission: 'granted',
+      token: 'private-device-token',
+      enabled: true,
+    },
+  });
+  await database.twoFactorChallenge.create({
+    data: {
+      tokenHash: tokenHash('pending-proof'),
+      userId: staff.user.id,
+      userVersion: 0,
+      deviceLabel: 'Fixture',
+      userAgent: '',
+      authMethod: 'password',
+      expiresAt: new Date(Date.now() + 60000),
+    },
+  });
+  await ok(
+    `admin/users/${staff.user.id}/role`,
+    superAdmin,
+    { role: 'ADMIN', reason: 'Assign operations role' },
+    'PATCH',
+  );
+  assert.equal((await call('auth/me', staff)).status, 401);
+  assert.equal(
+    (await call('auth/refresh', null, { refreshToken: staff.refreshToken }))
+      .status,
+    401,
+  );
+  assert.equal(
+    await database.twoFactorChallenge.count({
+      where: { userId: staff.user.id },
+    }),
+    0,
+  );
+  const disabledDevice = await database.notificationDevice.findUnique({
+    where: { id: device.id },
+  });
+  assert.equal(disabledDevice.enabled, false);
+  assert.equal(disabledDevice.token, null);
+  let admin = await login(staff);
+  assert.equal(
+    (await ok('admin/me', admin)).data.permissions.includes('roles:manage'),
+    false,
+  );
+  assert.equal(
+    (
+      await call(
+        `admin/users/${ordinary.user.id}/role`,
+        admin,
+        { role: 'SUPER_ADMIN', reason: 'Escalation probe' },
+        'PATCH',
+      )
+    ).status,
+    403,
+  );
+  for (const target of [
+    superAdmin.user.id,
+    admin.user.id,
+    unverified.user.id,
+  ]) {
+    assert.equal(
+      (
+        await call(
+          `admin/users/${target}/status`,
+          admin,
+          { status: 'SUSPENDED', reason: 'Protected target' },
+          'PATCH',
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await call(`admin/users/${target}/revoke-sessions`, admin, {
+          reason: 'Protected target',
+        })
+      ).status,
+      403,
+    );
+  }
+  assert.equal(
+    (
+      await call(
+        `admin/users/${superAdmin.user.id}/role`,
+        superAdmin,
+        { role: 'USER', reason: 'Self demotion' },
+        'PATCH',
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await call(
+        `admin/users/${ordinary.user.id}/status`,
+        admin,
+        { status: 'SUSPENDED', reason: ' ' },
+        'PATCH',
+      )
+    ).status,
+    400,
+  );
+
+  stage = 'suspension, refresh/MFA rejection, reactivation and forced logout';
+  await ok(
+    `admin/users/${ordinary.user.id}/status`,
+    admin,
+    { status: 'SUSPENDED', reason: 'Account review' },
+    'PATCH',
+  );
+  assert.equal((await call('wallets', ordinary)).status, 401);
+  assert.equal(
+    (await call('auth/refresh', null, { refreshToken: ordinary.refreshToken }))
+      .status,
+    401,
+  );
+  assert.equal(
+    (await call('auth/login', null, { email: ordinary.user.email, password }))
+      .status,
+    401,
+  );
+  const suspended = await database.user.findUnique({
+    where: { id: ordinary.user.id },
+  });
+  const injectedSession = await database.authSession.create({
+    data: {
+      userId: ordinary.user.id,
+      userVersion: suspended.sessionVersion,
+      deviceLabel: 'Restored fixture',
+      userAgent: '',
+      authMethod: 'password',
+      expiresAt: new Date(Date.now() + 60000),
+    },
+  });
+  assert.equal(
+    (
+      await call('wallets', {
+        accessToken: jwt.sign({
+          sub: ordinary.user.id,
+          sid: injectedSession.id,
+          purpose: 'access',
+          version: suspended.sessionVersion,
+        }),
+      })
+    ).status,
+    401,
+  );
+  await ok(
+    `admin/users/${ordinary.user.id}/status`,
+    admin,
+    { status: 'ACTIVE', reason: 'Review completed' },
+    'PATCH',
+  );
+  assert.equal((await call('wallets', ordinary)).status, 401);
+  let member = await login(ordinary);
+  assert.equal((await call('wallets', member)).status, 200);
+  await ok(`admin/users/${member.user.id}/revoke-sessions`, admin, {
+    reason: 'Sign out lost device',
+  });
+  assert.equal((await call('wallets', member)).status, 401);
+  member = await login(ordinary);
+
+  stage = 'shared category administration and legacy exchange-rate protection';
+  const parent = (
+    await ok('admin/categories', admin, {
+      name: 'Transport template',
+      type: 'EXPENSE',
+      reason: 'New template',
+    })
+  ).data;
+  const child = (
+    await ok('admin/categories', admin, {
+      name: 'Train template',
+      type: 'EXPENSE',
+      parentId: parent.id,
+      reason: 'New child template',
+    })
+  ).data;
+  const personal = (
+    await ok('categories', member, { name: 'Personal', type: 'EXPENSE' })
+  ).data;
+  assert.equal(
+    (
+      await call(
+        `admin/categories/${personal.id}`,
+        admin,
+        { name: 'Foreign', reason: 'Owner scope probe' },
+        'PATCH',
+      )
+    ).status,
+    404,
+  );
+  for (const dto of [
+    { parentId: personal.id, type: 'EXPENSE' },
+    { parentId: parent.id, type: 'INCOME' },
+    { parentId: child.id, type: 'EXPENSE' },
+  ])
+    assert.equal(
+      (
+        await call('admin/categories', admin, {
+          name: 'Bad parent',
+          reason: 'Hierarchy probe',
+          ...dto,
+        })
+      ).status,
+      400,
+    );
+  assert.equal(
+    (
+      await call(
+        `admin/categories/${parent.id}`,
+        admin,
+        { type: 'INCOME', reason: 'History mutation' },
+        'PATCH',
+      )
+    ).status,
+    400,
+  );
+  await ok(
+    `admin/categories/${parent.id}`,
+    admin,
+    { name: 'Transport', isArchived: true, reason: 'Retire old template' },
+    'PATCH',
+  );
+  assert.equal(
+    (await database.category.findUnique({ where: { id: child.id } }))
+      .isArchived,
+    true,
+  );
+  assert.equal(
+    (
+      await call(
+        `admin/categories/${child.id}`,
+        admin,
+        { isArchived: false, reason: 'Restore child first' },
+        'PATCH',
+      )
+    ).status,
+    400,
+  );
+  const rootCategories = await ok(
+    'admin/categories?rootOnly=true&archived=true&search=transport&type=EXPENSE',
+    admin,
+  );
+  assert.equal(rootCategories.data.length, 1);
+  assert.equal(rootCategories.data[0].id, parent.id);
+  const childResult = await ok('admin/categories?search=train', admin);
+  assert.equal(childResult.data[0].parent.name, 'Transport');
+  for (const query of ['rootOnly=1', 'archived=yes', 'type=TRANSFER']) {
+    assert.equal((await call(`admin/categories?${query}`, admin)).status, 400);
+  }
+  const categories = await ok('admin/categories?limit=1', admin);
+  assert.ok(categories.meta.total >= 2);
+  assert.ok(categories.data.every((category) => category.userId === null));
+  const rate = await ok('exchange-rates', admin, {
+    fromCurrency: 'USD',
+    toCurrency: 'VND',
+    rate: 25000,
+    effectiveDate: '2026-12-05',
+  });
+  assert.equal(rate.data.rate, 25000);
+
+  stage = 'atomic audit rollback, safe logs and privileged account deletion';
+  await database.$executeRawUnsafe(
+    `ALTER TABLE admin_audit_logs ADD CONSTRAINT admin_test_audit_failure CHECK (reason <> 'force rollback')`,
+  );
+  assert.equal(
+    (
+      await call(
+        `admin/users/${member.user.id}/status`,
+        admin,
+        { status: 'SUSPENDED', reason: 'force rollback' },
+        'PATCH',
+      )
+    ).status,
+    500,
+  );
+  await database.$executeRawUnsafe(
+    'ALTER TABLE admin_audit_logs DROP CONSTRAINT admin_test_audit_failure',
+  );
+  assert.equal(
+    (await database.user.findUnique({ where: { id: member.user.id } })).status,
+    'ACTIVE',
+  );
+  assert.equal((await call('wallets', member)).status, 200);
+  const logs = await ok(
+    `admin/audit-logs?targetType=USER&targetId=${member.user.id}`,
+    superAdmin,
+  );
+  assert.ok(
+    logs.data.some(
+      (log) =>
+        log.action === 'USER_STATUS_CHANGED' && log.actorId === admin.user.id,
+    ),
+  );
+  assert.ok(!JSON.stringify(logs).includes('force rollback'));
+  assert.ok(!JSON.stringify(logs).includes('private-device-token'));
+  assert.equal(
+    (
+      await call(
+        'data/account',
+        superAdmin,
+        { confirmEmail: root.user.email, currentPassword: password },
+        'DELETE',
+      )
+    ).status,
+    400,
+  );
+
+  stage =
+    'concurrent role changes preserve an active SUPER_ADMIN and stale privileges fail';
+  const secondRoot = await register('second-root');
+  await ok(
+    `admin/users/${secondRoot.user.id}/role`,
+    superAdmin,
+    { role: 'SUPER_ADMIN', reason: 'Second administrator' },
+    'PATCH',
+  );
+  const second = await login(secondRoot);
+  const concurrent = await Promise.all([
+    call(
+      `admin/users/${second.user.id}/role`,
+      superAdmin,
+      { role: 'USER', reason: 'Concurrent demotion A' },
+      'PATCH',
+    ),
+    call(
+      `admin/users/${superAdmin.user.id}/role`,
+      second,
+      { role: 'USER', reason: 'Concurrent demotion B' },
+      'PATCH',
+    ),
+  ]);
+  assert.equal(concurrent.filter((result) => result.status === 200).length, 1);
+  assert.ok(
+    concurrent.every((result) => [200, 401, 403, 409].includes(result.status)),
+  );
+  assert.equal(
+    await database.user.count({
+      where: { role: 'SUPER_ADMIN', status: 'ACTIVE', emailVerified: true },
+    }),
+    1,
+  );
+  await ok(
+    `admin/users/${staff.user.id}/role`,
+    concurrent[0].status === 200 ? superAdmin : second,
+    { role: 'USER', reason: 'Remove administrative access' },
+    'PATCH',
+  );
+  assert.equal((await call('admin/me', admin)).status, 401);
+  admin = await login(staff);
+  assert.equal((await call('admin/me', admin)).status, 403);
+  stage =
+    'demotion permits account deletion while preserving administrative audit history';
+  const retainedAuditCount = await database.adminAuditLog.count({
+    where: { actorId: staff.user.id },
+  });
+  assert.ok(retainedAuditCount > 0);
+  await ok(
+    'data/account',
+    admin,
+    { confirmEmail: staff.user.email, currentPassword: password },
+    'DELETE',
+  );
+  assert.equal(
+    await database.user.findUnique({ where: { id: staff.user.id } }),
+    null,
+  );
+  assert.equal(
+    await database.adminAuditLog.count({ where: { actorId: staff.user.id } }),
+    retainedAuditCount,
+  );
+  console.log(
+    'PASS actual RBAC migration, explicit bootstrap, every Admin route, current DB roles, safe projections, role/status/session revocation, system categories, rates, atomic audit rollback, hierarchy and concurrent SUPER_ADMIN protection',
+  );
+} catch (error) {
+  console.error(`FAIL during ${stage}: ${error.message}`);
+  process.exitCode = 1;
+} finally {
+  if (app) await app.close();
+  if (database) await database.$disconnect();
+  if (created)
+    await master.$executeRawUnsafe(
+      `DROP DATABASE "${databaseName}" WITH (FORCE)`,
+    );
+  await master.$disconnect();
+  await unlink(baselineFile).catch(() => {});
+}

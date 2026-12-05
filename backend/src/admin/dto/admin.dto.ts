@@ -1,0 +1,132 @@
+import { Transform, Type } from 'class-transformer';
+import { UserRole, UserStatus } from '@prisma/client';
+import {
+  IsBoolean,
+  IsEnum,
+  IsHexColor,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+export class PageDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  page = 1;
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 20;
+}
+export class UsersQueryDto extends PageDto {
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+  @IsOptional()
+  @IsEnum(UserRole)
+  role?: UserRole;
+  @IsOptional()
+  @IsEnum(UserStatus)
+  status?: UserStatus;
+}
+export class OperationsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn([7, 30, 90])
+  days = 7;
+}
+export class SystemCategoriesQueryDto extends PageDto {
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+  @IsOptional()
+  @IsIn(['EXPENSE', 'INCOME'])
+  type?: 'EXPENSE' | 'INCOME';
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  archived?: string;
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  rootOnly?: string;
+}
+export class AuditQueryDto extends PageDto {
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  actorId?: string;
+  @IsOptional()
+  @IsIn(['USER', 'CATEGORY', 'EXCHANGE_RATE'])
+  targetType?: string;
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  targetId?: string;
+}
+export class AdminReasonDto {
+  @Transform(trim)
+  @IsString()
+  @Length(3, 500)
+  reason: string;
+}
+export class ChangeRoleDto extends AdminReasonDto {
+  @IsEnum(UserRole)
+  role: UserRole;
+}
+export class ChangeStatusDto extends AdminReasonDto {
+  @IsEnum(UserStatus)
+  status: UserStatus;
+}
+export class CreateSystemCategoryDto extends AdminReasonDto {
+  @Transform(trim)
+  @IsString()
+  @Length(1, 60)
+  name: string;
+  @IsOptional()
+  @IsString()
+  @Length(1, 40)
+  icon?: string;
+  @IsOptional()
+  @IsHexColor()
+  color?: string;
+  @IsIn(['EXPENSE', 'INCOME'])
+  type: 'EXPENSE' | 'INCOME';
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  parentId?: string;
+}
+export class UpdateSystemCategoryDto extends AdminReasonDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @Transform(trim)
+  @IsString()
+  @Length(1, 60)
+  name?: string;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Length(1, 40)
+  icon?: string;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsHexColor()
+  color?: string;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  isArchived?: boolean;
+}

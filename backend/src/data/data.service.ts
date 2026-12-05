@@ -1,3 +1,4 @@
+import { ADMIN_LOCK } from '../common/security/admin-transaction';
 import {
   BadRequestException,
   Inject,
@@ -826,6 +827,9 @@ export class DataService {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
     });
+    if (user.role === 'ADMIN' || user.role === 'SUPER_ADMIN') {
+      throw new BadRequestException('Cần chuyển tài khoản quản trị về USER trước khi xóa tài khoản');
+    }
     if (body.confirmEmail?.trim().toLowerCase() !== user.email.toLowerCase())
       throw new BadRequestException('Email xác nhận không khớp');
     if (user.password && body.currentPassword) {
@@ -846,6 +850,12 @@ export class DataService {
       );
     }
     await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${ADMIN_LOCK}))`;
+      // Recheck under the same lock as role grants to prevent deletion racing promotion.
+      const current = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } });
+      if (current.role !== 'USER') {
+        throw new BadRequestException('Administrative accounts must be demoted before account deletion');
+      }
       const memberships = await tx.groupMember.findMany({
         where: { userId },
         orderBy: { groupId: 'asc' },

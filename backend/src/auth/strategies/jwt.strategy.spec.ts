@@ -47,6 +47,17 @@ describe('JWT device session enforcement', () => {
       sessionId: 's1',
     });
   });
+  it('loads current roles from the database instead of trusting token claims', async () => {
+    const injected = { ...payload, role: 'SUPER_ADMIN' };
+    prisma.user.findUnique.mockResolvedValue({ id: 'u1', sessionVersion: 2, role: 'USER', status: 'ACTIVE' });
+    await expect(strategy.validate(injected)).resolves.toMatchObject({ role: 'USER' });
+    prisma.user.findUnique.mockResolvedValue({ id: 'u1', sessionVersion: 2, role: 'ADMIN', status: 'ACTIVE' });
+    await expect(strategy.validate(payload)).resolves.toMatchObject({ role: 'ADMIN' });
+  });
+  it('rejects a suspended user even if a session is otherwise valid', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'u1', sessionVersion: 2, status: 'SUSPENDED' });
+    await expect(strategy.validate(payload)).rejects.toThrow();
+  });
   it('rejects legacy untracked JWTs after the security migration', async () => {
     await expect(
       strategy.validate({ sub: 'u1', email: 'fixture@example.com' }),

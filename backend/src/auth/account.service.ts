@@ -30,6 +30,8 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 
 export const profileSelect = {
   id: true,
+  role: true,
+  status: true,
   email: true,
   fullName: true,
   avatarUrl: true,

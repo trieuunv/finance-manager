@@ -55,9 +55,22 @@ enum DebtStatus {
   DEFAULTED
 }
 
+enum UserRole {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
 model User {
   id                    String                 @id @default(uuid())
   email                 String                 @unique
+  role                  UserRole               @default(USER)
+  status                UserStatus             @default(ACTIVE)
   password              String?
   twoFactorEnabled      Boolean                @default(false)
   twoFactorSecret       String?
@@ -103,6 +116,24 @@ model User {
   groupMemberships      GroupMember[]
 
   @@map("users")
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  actorRole  UserRole
+  action     String
+  targetType String
+  targetId   String
+  reason     String
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt(sort: Desc), id])
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+  @@map("admin_audit_logs")
 }
 
 model SavedSearch {
