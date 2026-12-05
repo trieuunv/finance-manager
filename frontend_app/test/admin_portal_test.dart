@@ -22,6 +22,8 @@ import 'package:frontend_app/presentation/screens/admin_portal_screen.dart';
 import 'package:frontend_app/presentation/screens/home_screen.dart';
 import 'package:frontend_app/presentation/admin/admin_rates.dart';
 import 'package:frontend_app/presentation/admin/admin_widgets.dart';
+import 'package:frontend_app/presentation/admin/admin_user_details.dart';
+import 'package:frontend_app/data/models/admin_models.dart';
 import 'package:frontend_app/data/services/admin_api_service.dart';
 
 const _previewEnabled = bool.fromEnvironment('ADMIN_PREVIEW');
@@ -44,6 +46,7 @@ http.Response response(Object value, [int status = 200]) => http.Response(
 class PortalFixture {
   String role = 'SUPER_ADMIN';
   bool allowed = true, uncertain = false, unavailable = false;
+  bool conflict = false;
   Completer<http.Response>? pendingUsers;
   final calls = <http.Request>[];
   final writes = <Map<String, dynamic>>[];
@@ -62,6 +65,7 @@ class PortalFixture {
         'emailVerified': true,
         'twoFactorEnabled': row.$1 == 'self',
         'createdAt': '2026-12-01T08:00:00Z',
+        'updatedAt': '2026-12-01T08:00:00Z',
       },
   ];
   final categories = <Map<String, dynamic>>[
@@ -206,6 +210,8 @@ class PortalFixture {
                 (query['role'] == null || item['role'] == query['role']) &&
                 (query['status'] == null ||
                     item['status'] == query['status']) &&
+                (query['verified'] == null ||
+                    item['emailVerified'].toString() == query['verified']) &&
                 '${item['fullName']} ${item['email']}'.toLowerCase().contains(
                   (query['search'] ?? '').toLowerCase(),
                 ),
@@ -220,8 +226,29 @@ class PortalFixture {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       writes.add({'path': path, ...body});
       if (uncertain) throw http.ClientException('fixture offline');
+      if (conflict) {
+        return response({
+          'message':
+              'Tài khoản đã thay đổi. Tải lại dữ liệu trước khi tiếp tục.',
+        }, 409);
+      }
+      if (body['fullName'] != null) item['fullName'] = body['fullName'];
       if (body['role'] != null) item['role'] = body['role'];
-      if (body['status'] != null) item['status'] = body['status'];
+      if (body['status'] != null) {
+        events.insert(0, {
+          'id': 'status-${events.length}',
+          'action': 'USER_STATUS_CHANGED',
+          'actorId': 'self',
+          'actorRole': role,
+          'targetType': 'USER',
+          'targetId': item['id'],
+          'reason': body['reason'],
+          'before': {'status': item['status']},
+          'after': {'status': body['status']},
+          'createdAt': '2026-12-05T08:31:00Z',
+        });
+        item['status'] = body['status'];
+      }
       return response({'success': true, 'data': item});
     }
     if (path == 'admin/categories' && request.method == 'GET') {
@@ -562,6 +589,229 @@ void main() {
     });
   }
   testWidgets(
+    'account filters and display-name edits preserve authentication fields',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      fixture.users[1]['emailVerified'] = false;
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Accounts');
+      await tester.tap(
+        find.widgetWithText(
+          DropdownButtonFormField<String>,
+          'Email verification',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unverified').last);
+      await loaded(tester);
+      await tester.tap(
+        find.widgetWithText(DropdownButtonFormField<String>, 'Account order'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Name A–Z').last);
+      await loaded(tester);
+      final query = fixture.calls
+          .lastWhere((r) => r.url.path.endsWith('/admin/users'))
+          .url
+          .queryParameters;
+      expect(query, containsPair('verified', 'false'));
+      expect(query, containsPair('sort', 'name_asc'));
+      await tester.tap(find.byTooltip('Actions for Member fixture'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit display name'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Display name'),
+        '  Corrected member  ',
+      );
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(fixture.writes, isEmpty);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Correct support record',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(
+        fixture.writes.single,
+        containsPair('fullName', 'Corrected member'),
+      );
+      expect(
+        fixture.writes.single,
+        containsPair('expectedUpdatedAt', '2026-12-01T08:00:00.000Z'),
+      );
+      expect(fixture.writes.single.containsKey('email'), false);
+      expect(fixture.users[1]['email'], 'member@example.invalid');
+      await section(tester, 'Operations overview');
+      await section(tester, 'Accounts');
+      expect(find.text('Corrected member'), findsOneWidget);
+      expect(
+        fixture.calls
+            .lastWhere((r) => r.url.path.endsWith('/admin/users'))
+            .url
+            .queryParameters['verified'],
+        'false',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'suspension and reactivation record the reason and appear in account history',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Accounts');
+      await tester.tap(find.byTooltip('Actions for Member fixture'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Suspend account'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Review requested by support',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(fixture.writes.single, containsPair('status', 'SUSPENDED'));
+      expect(fixture.writes.single, containsPair('expectedStatus', 'ACTIVE'));
+      await tester.tap(find.byTooltip('Actions for Member fixture'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Account details'));
+      await loaded(tester);
+      final historyTitle = find.text('Account action history');
+      await tester.ensureVisible(historyTitle);
+      await tester.pumpAndSettle();
+      expect(
+        fixture.calls.any(
+          (r) =>
+              r.url.path.endsWith('/admin/audit-logs') &&
+              r.url.queryParameters['targetId'] == 'member',
+        ),
+        true,
+      );
+      expect(find.text('Reason: Review requested by support'), findsOneWidget);
+      final activate = find.widgetWithText(
+        OutlinedButton,
+        'Reactivate account',
+      );
+      await tester.ensureVisible(activate);
+      await tester.tap(activate);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Support review complete',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(fixture.writes.last, containsPair('expectedStatus', 'SUSPENDED'));
+      expect(fixture.writes.last, containsPair('status', 'ACTIVE'));
+      expect(fixture.users[1]['status'], 'ACTIVE');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'stale account actions must reload instead of resubmitting a conflicting write',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      fixture.conflict = true;
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Accounts');
+      await tester.tap(find.byTooltip('Actions for Member fixture'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Suspend account'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Review support ticket',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(
+        find.text(
+          'The account has changed. Reload the data before continuing.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Confirm'), findsNothing);
+      expect(fixture.users[1]['status'], 'ACTIVE');
+      await tester.tap(find.text('Reload data'));
+      await loaded(tester);
+      expect(fixture.writes.length, 1);
+      expect(find.byType(AdminMutationDialog), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets('account history paginates on a narrow screen with large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    fixture.events.addAll([
+      for (var i = 2; i <= 8; i++)
+        {
+          ...fixture.events.first,
+          'id': 'event-$i',
+          'reason': 'History reason $i',
+        },
+    ]);
+    await tester.pumpWidget(
+      app(
+        scale: 1.8,
+        child: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => AdminUserDetails(
+                  id: 'member',
+                  identity: const AdminIdentity(
+                    id: 'self',
+                    role: 'ADMIN',
+                    permissions: {'users:read', 'users:manage', 'audit:read'},
+                  ),
+                  onAccessError: (_) async => false,
+                ),
+              ),
+              child: const Text('Open account'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open account'));
+    await loaded(tester);
+    final next = find.widgetWithText(OutlinedButton, 'Next');
+    await tester.ensureVisible(next);
+    await tester.pumpAndSettle();
+    await tester.tap(next);
+    await loaded(tester);
+    expect(
+      fixture.calls
+          .lastWhere((r) => r.url.path.endsWith('/admin/audit-logs'))
+          .url
+          .queryParameters,
+      containsPair('page', '2'),
+    );
+    expect(find.text('Reason: History reason 8'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets(
     'SUPER_ADMIN changes roles with a reason and preserves account filters across navigation',
     (tester) async {
       tester.view.physicalSize = const Size(1400, 1000);
@@ -572,7 +822,7 @@ void main() {
       await loaded(tester);
       await section(tester, 'Accounts');
       await tester.enterText(
-        find.widgetWithText(TextField, 'Search name or email'),
+        find.widgetWithText(TextField, 'Search name, email or ID'),
         'Member',
       );
       await tester.pump(const Duration(milliseconds: 350));

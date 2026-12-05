@@ -1,5 +1,27 @@
 // Administrative interface messages.
 const adminEnglishTranslations = <String, String>{
+  'Tải lại dữ liệu': 'Reload data',
+  'Trường đã cập nhật': 'Updated fields',
+  'Tìm tên, email hoặc ID': 'Search name, email or ID',
+  'Trạng thái xác minh': 'Email verification',
+  'Tất cả xác minh': 'All verification states',
+  'Sắp xếp tài khoản': 'Account order',
+  'Tên A–Z': 'Name A–Z',
+  'Tên Z–A': 'Name Z–A',
+  'Chỉnh sửa tên hiển thị': 'Edit display name',
+  'Tên hiển thị': 'Display name',
+  'Nhập tên hiển thị': 'Enter a display name',
+  'Tên hiển thị chưa thay đổi': 'The display name has not changed',
+  'Chỉ cập nhật tên hiển thị. Email và thông tin đăng nhập giữ nguyên.': 'Only the display name is updated. Email and sign-in credentials stay the same.',
+  'Cập nhật hồ sơ tài khoản': 'Account profile updated',
+  'Cập nhật tài khoản: {0}': 'Account updated: {0}',
+  'Lịch sử xử lý tài khoản': 'Account action history',
+  'Chưa có lịch sử xử lý tài khoản.': 'No account actions yet.',
+  'Tài khoản đang bị tạm khóa. Mở khóa yêu cầu đăng nhập lại; các phiên cũ không được khôi phục.': 'This account is suspended. Reactivation requires a new sign-in; previous sessions stay revoked.',
+  'Tài khoản đã thay đổi. Tải lại dữ liệu trước khi tiếp tục.':
+      'The account has changed. Reload the data before continuing.',
+  'Dùng phần hồ sơ và bảo mật để quản lý tài khoản của chính bạn':
+      'Use profile and security settings to manage your own account',
   "Không thể tải dữ liệu quản trị": "Could not load administrative data",
   "Cổng quản trị": "Management portal",
   "Tổng quan vận hành": "Operations overview",

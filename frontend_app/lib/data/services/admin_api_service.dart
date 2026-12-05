@@ -92,6 +92,8 @@ class AdminApiService {
     String search = '',
     String? role,
     String? status,
+    String? verified,
+    String sort = 'newest',
   }) async => AdminPage.fromJson(
     await request(
       'admin/users',
@@ -100,6 +102,8 @@ class AdminApiService {
         'search': search.trim(),
         'role': role,
         'status': status,
+        'verified': verified,
+        'sort': sort,
       },
     ),
     AdminUser.fromJson,

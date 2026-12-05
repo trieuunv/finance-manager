@@ -17,7 +17,9 @@ bootstrapped as described below, then sign in again.
 Wide screens use a sidebar; small screens use a scrollable navigation drawer.
 The portal follows the app's English/Vietnamese and light/dark preferences. User,
 category and audit lists use server pagination. Account search supports name/email,
-role and status. Category filters support name, type, archive state and roots.
+role, status and email verification; an exact account ID can also be searched.
+Account order supports newest, oldest and name in either direction, with an ID
+tie breaker. Category filters support name, type, archive state and roots.
 Filters and page selection survive switching between sections and normal refreshes.
 
 Account actions respect the server's permission/target-role policy; self-modification
@@ -27,6 +29,27 @@ can be created from the toolbar; use an active root's menu to create its childre
 Existing categories keep their type and parent. Rates support up to six localized
 decimal places; editing preserves the currency pair and effective date. Rate lists
 show at most 200 recent records, matching the existing API, with currency-pair filters.
+
+### Account management and suspension
+
+Open an account's details to view current metadata and its paginated action history
+(five events per page), including the actor ID, timestamp, reason and status before
+and after suspension/reactivation. Actions are also available directly from details.
+ADMIN can edit USER display names; SUPER_ADMIN can edit other accounts. Self-service
+profile/security settings handle the operator's own account. Administrative edits
+accept only `fullName` and a reason; emails, passwords and verification/MFA state
+cannot be changed through this endpoint. Name edits preserve sign-in sessions and
+record `USER_PROFILE_UPDATED` with the changed field name, without retaining old/new
+personal names in audit history.
+
+The portal submits `expectedUpdatedAt` for name edits and status changes, together
+with `expectedStatus` for suspension/reactivation. The API checks these inside the
+administrative transaction and returns 409 when the view is stale, without changing
+the account, revoking sessions or creating an audit event. A conditional update also
+detects concurrent self-service profile edits. These fields are optional for existing
+API clients. The portal locks a conflicting form until the operator closes it and
+reloads data; it does not resubmit a stale operation. Reopening an account never
+restores old credentials or device registrations; the user must sign in again.
 
 Every navigation, manual refresh and app resume rechecks administrative access.
 Automatic refresh runs once per minute while the portal is foreground and current,
@@ -65,6 +88,7 @@ bodies, push tokens, session credentials or personal financial amounts are expos
 | --- | --- | --- | --- |
 | Personal and group features with existing ownership checks | Yes | Yes | Yes |
 | Administrative overview, account metadata, audit history | No | Yes | Yes |
+| Correct account display names with an audit reason | No | USER targets only | Other accounts |
 | Create/edit/archive shared system categories; update global rates | No | Yes | Yes |
 | Suspend/reactivate accounts; revoke their sessions | No | USER targets only | Other accounts |
 | Assign USER, ADMIN or SUPER_ADMIN | No | No | Other accounts |
@@ -103,10 +127,11 @@ permissions return 403; unknown targets return 404; invalid input returns 400.
 | `GET /admin/me` | Current administrative role and permission identifiers |
 | `GET /admin/overview` | User, status, administrator, wallet, transaction and system-category counts |
 | `GET /admin/operations` | UTC daily activity, valid sessions and operational counters; optional `days=7\|30\|90` |
-| `GET /admin/users` | Paginated metadata; optional `search`, `role`, `status` |
+| `GET /admin/users` | Paginated metadata; optional `search` (name/email or exact ID), `role`, `status`, `verified=true\|false`, `sort=newest\|oldest\|name_asc\|name_desc` |
 | `GET /admin/users/:id` | Account metadata only |
+| `PATCH /admin/users/:id` | `{fullName, reason, expectedUpdatedAt?}`; audited display-name correction |
 | `PATCH /admin/users/:id/role` | `{role, reason}`; SUPER_ADMIN only |
-| `PATCH /admin/users/:id/status` | `{status: "ACTIVE" \| "SUSPENDED", reason}` |
+| `PATCH /admin/users/:id/status` | `{status: "ACTIVE" \| "SUSPENDED", reason, expectedStatus?, expectedUpdatedAt?}` |
 | `POST /admin/users/:id/revoke-sessions` | `{reason}`; force sign-out on all devices |
 | `GET /admin/categories` | Paginated shared categories; optional `search`, `type=EXPENSE\|INCOME`, `archived=true\|false`, `rootOnly=true\|false`; includes parent ID/name |
 | `POST /admin/categories` | `{name, type, parentId?, icon?, color?, reason}` |
@@ -145,7 +170,7 @@ not create events. Rate writes use the fixed reason `Update global exchange rate
 to preserve the existing endpoint payload.
 
 Audit rows record actor ID/role, action, target type/ID, reason, bounded before/after
-values and timestamp. No API allows editing/deleting these events. They have no
+values and timestamp. Profile edits store only the changed field name. No API allows editing/deleting these events. They have no
 user foreign key, so account deletion does not erase audit history; only opaque
 user IDs are retained, without email/name snapshots or financial details. Personal
 backup/restore does not grant roles or alter this history. Retention policy for
@@ -200,3 +225,6 @@ write validation, uncertain outcomes, access loss with open dialogs, filters,
 localization and responsive navigation. The optional `ADMIN_PREVIEW=true`
 test define renders fixture-only desktop/mobile screenshots on Windows for visual
 review; it does not connect to a real administrative account.
+Account coverage includes verification filters, sort orders, profile validation and
+permissions, atomic rollback, stale status/profile writes, account-history pagination
+on small screens, and suspension/reactivation without restoring old credentials.

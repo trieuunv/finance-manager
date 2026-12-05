@@ -229,6 +229,8 @@ class _AdminAuditState extends State<AdminAudit> {
     Map<String, dynamic>? values,
   ) {
     const labels = {
+      'fields': 'Trường đã cập nhật',
+      'fullName': 'Tên hiển thị',
       'role': 'Vai trò',
       'status': 'Trạng thái',
       'name': 'Tên',
@@ -257,6 +259,8 @@ class _AdminAuditState extends State<AdminAudit> {
                 child: SelectableText(
                   '${context.tr(labels[entry.key] ?? entry.key)}: ${entry.key == 'rate' && AmountPrivacy.watch(context)
                       ? AmountPrivacy.mask
+                      : entry.value is List
+                      ? (entry.value as List).map((field) => context.tr(labels['$field'] ?? '$field')).join(', ')
                       : entry.value is bool
                       ? context.tr(entry.value == true ? 'Có' : 'Không')
                       : entry.value ?? '—'}',

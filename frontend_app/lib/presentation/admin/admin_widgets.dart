@@ -22,6 +22,7 @@ String adminActionLabel(BuildContext context, String action) => context.tr(
   const {
         'USER_ROLE_CHANGED': 'Đổi vai trò tài khoản',
         'USER_STATUS_CHANGED': 'Đổi trạng thái tài khoản',
+        'USER_PROFILE_UPDATED': 'Cập nhật hồ sơ tài khoản',
         'USER_SESSIONS_REVOKED': 'Thu hồi phiên đăng nhập',
         'SYSTEM_CATEGORY_CREATED': 'Tạo danh mục hệ thống',
         'SYSTEM_CATEGORY_UPDATED': 'Cập nhật danh mục hệ thống',
@@ -319,7 +320,7 @@ class AdminMutationDialog extends StatefulWidget {
 class _AdminMutationDialogState extends State<AdminMutationDialog> {
   final _form = GlobalKey<FormState>();
   final _reason = TextEditingController();
-  bool _busy = false, _uncertain = false;
+  bool _busy = false, _uncertain = false, _conflict = false;
   Object? _error;
   @override
   void dispose() {
@@ -345,7 +346,11 @@ class _AdminMutationDialogState extends State<AdminMutationDialog> {
       }
       setState(() {
         _error = error;
-        _uncertain = error is! AdminApiException || error.status >= 500;
+        _conflict = error is AdminApiException && error.status == 409;
+        _uncertain =
+            error is! AdminApiException ||
+            error.status >= 500 ||
+            error.status == 409;
       });
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -397,7 +402,7 @@ class _AdminMutationDialogState extends State<AdminMutationDialog> {
                     ),
                   ),
                 ],
-                if (_uncertain)
+                if (_uncertain && !_conflict)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Text(
@@ -433,6 +438,8 @@ class _AdminMutationDialogState extends State<AdminMutationDialog> {
             context.tr(
               _busy
                   ? 'Đang lưu...'
+                  : _conflict
+                  ? 'Tải lại dữ liệu'
                   : _uncertain
                   ? 'Kiểm tra kết quả'
                   : 'Xác nhận',

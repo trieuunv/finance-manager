@@ -57,6 +57,7 @@ class AdminUser {
   final String id, name, email, role, status;
   final bool verified, mfa;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   const AdminUser({
     required this.id,
     required this.name,
@@ -66,6 +67,7 @@ class AdminUser {
     required this.verified,
     required this.mfa,
     required this.createdAt,
+    this.updatedAt,
   });
   factory AdminUser.fromJson(Map<String, dynamic> json) => AdminUser(
     id: json['id'] as String,
@@ -76,6 +78,9 @@ class AdminUser {
     verified: json['emailVerified'] as bool,
     mfa: json['twoFactorEnabled'] as bool,
     createdAt: DateTime.parse(json['createdAt'] as String).toLocal(),
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.parse(json['updatedAt'] as String).toUtc(),
   );
 }
 

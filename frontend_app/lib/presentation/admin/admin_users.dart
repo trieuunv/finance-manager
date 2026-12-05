@@ -5,6 +5,7 @@ import '../../data/models/admin_models.dart';
 import '../../data/services/admin_api_service.dart';
 import '../widgets/adaptive_tile.dart';
 import 'admin_widgets.dart';
+import 'admin_user_details.dart';
 
 class AdminUsers extends StatefulWidget {
   final AdminIdentity identity;
@@ -25,69 +26,19 @@ class AdminUsers extends StatefulWidget {
 class _AdminUsersState extends State<AdminUsers> {
   int _page = 1;
   String _search = '';
-  String? _role, _status;
-  Future<void> _details(AdminUser user) => showDialog(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(context.tr('Chi tiết tài khoản')),
-      content: SizedBox(
-        width: 460,
-        height: 380,
-        child: AdminLoad<AdminUser>(
-          queryKey: user.id,
-          revision: 0,
-          load: () => AdminApiService.user(user.id),
-          onAccessError: (error) async {
-            Navigator.pop(dialogContext);
-            return widget.onAccessError(error);
-          },
-          builder: (item) => SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SelectableText(
-                  item.name,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 12),
-                SelectableText(item.email),
-                const SizedBox(height: 12),
-                SelectableText('ID: ${item.id}'),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    AdminBadge(item.role),
-                    AdminBadge(item.status),
-                    AdminBadge(item.verified ? 'VERIFIED' : 'UNVERIFIED'),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  context.tr('MFA: {0}', [
-                    context.tr(item.mfa ? 'Đã bật' : 'Chưa bật'),
-                  ]),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  context.tr('Ngày đăng ký: {0}', [
-                    context.date(item.createdAt, time: true),
-                  ]),
-                ),
-              ],
-            ),
-          ),
-        ),
+  String? _role, _status, _verified;
+  String _sort = 'newest';
+  Future<void> _details(AdminUser user) async {
+    final result = await showDialog<(AdminUser, String)>(
+      context: context,
+      builder: (_) => AdminUserDetails(
+        id: user.id,
+        identity: widget.identity,
+        onAccessError: widget.onAccessError,
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext),
-          child: Text(context.tr('Đóng')),
-        ),
-      ],
-    ),
-  );
+    );
+    if (result != null && mounted) await _action(result.$1, result.$2);
+  }
 
   Future<void> _action(AdminUser user, String action) async {
     if (action == 'detail') {
@@ -95,7 +46,10 @@ class _AdminUsersState extends State<AdminUsers> {
       return;
     }
     var role = user.role;
-    final title = action == 'role'
+    var fullName = user.name;
+    final title = action == 'edit'
+        ? 'Chỉnh sửa tên hiển thị'
+        : action == 'role'
         ? 'Đổi vai trò'
         : action == 'revoke'
         ? 'Thu hồi phiên đăng nhập'
@@ -106,12 +60,31 @@ class _AdminUsersState extends State<AdminUsers> {
       context,
       AdminMutationDialog(
         title: title,
-        explanation: context.tr(
-          'Tài khoản: {0}\nEmail: {1}\nThao tác này sẽ đăng xuất tất cả thiết bị của tài khoản.',
-          [user.name, user.email],
-        ),
+        explanation: action == 'edit'
+            ? context.tr(
+                'Chỉ cập nhật tên hiển thị. Email và thông tin đăng nhập giữ nguyên.',
+              )
+            : context.tr(
+                'Tài khoản: {0}\nEmail: {1}\nThao tác này sẽ đăng xuất tất cả thiết bị của tài khoản.',
+                [user.name, user.email],
+              ),
         onAccessError: widget.onAccessError,
-        fields: (context, enabled) => action != 'role'
+        fields: (context, enabled) => action == 'edit'
+            ? TextFormField(
+                initialValue: fullName,
+                enabled: enabled,
+                maxLength: 100,
+                decoration: InputDecoration(
+                  labelText: context.tr('Tên hiển thị'),
+                ),
+                onChanged: (value) => fullName = value,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? context.tr('Nhập tên hiển thị')
+                    : value.trim() == user.name
+                    ? context.tr('Tên hiển thị chưa thay đổi')
+                    : null,
+              )
+            : action != 'role'
             ? const SizedBox.shrink()
             : DropdownButtonFormField<String>(
                 initialValue: role,
@@ -138,14 +111,21 @@ class _AdminUsersState extends State<AdminUsers> {
         submit: (reason) async {
           final id = Uri.encodeComponent(user.id);
           await AdminApiService.request(
-            'admin/users/$id/${action == 'revoke'
-                ? 'revoke-sessions'
-                : action == 'role'
-                ? 'role'
-                : 'status'}',
+            action == 'edit'
+                ? 'admin/users/$id'
+                : 'admin/users/$id/${action == 'revoke'
+                      ? 'revoke-sessions'
+                      : action == 'role'
+                      ? 'role'
+                      : 'status'}',
             method: action == 'revoke' ? 'POST' : 'PATCH',
             body: {
               'reason': reason,
+              if (action == 'edit') 'fullName': fullName.trim(),
+              if ((action == 'edit' || action == 'status') &&
+                  user.updatedAt != null)
+                'expectedUpdatedAt': user.updatedAt!.toIso8601String(),
+              if (action == 'status') 'expectedStatus': user.status,
               if (action == 'role') 'role': role,
               if (action == 'status')
                 'status': user.status == 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE',
@@ -166,6 +146,10 @@ class _AdminUsersState extends State<AdminUsers> {
         child: Text(context.tr('Chi tiết tài khoản')),
       ),
       if (widget.identity.canManage(user)) ...[
+        PopupMenuItem(
+          value: 'edit',
+          child: Text(context.tr('Chỉnh sửa tên hiển thị')),
+        ),
         PopupMenuItem(
           value: 'status',
           child: Text(
@@ -204,7 +188,7 @@ class _AdminUsersState extends State<AdminUsers> {
               width: 300,
               child: AdminSearchField(
                 value: _search,
-                label: 'Tìm tên hoặc email',
+                label: 'Tìm tên, email hoặc ID',
                 onSearch: (value) => setState(() {
                   _search = value;
                   _page = 1;
@@ -261,6 +245,60 @@ class _AdminUsersState extends State<AdminUsers> {
                 }),
               ),
             ),
+            SizedBox(
+              width: 220,
+              child: DropdownButtonFormField<String>(
+                initialValue: _verified,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: context.tr('Trạng thái xác minh'),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: null,
+                    child: Text(context.tr('Tất cả xác minh')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'true',
+                    child: Text(context.tr('Đã xác minh')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'false',
+                    child: Text(context.tr('Chưa xác minh')),
+                  ),
+                ],
+                onChanged: (value) => setState(() {
+                  _verified = value;
+                  _page = 1;
+                }),
+              ),
+            ),
+            SizedBox(
+              width: 240,
+              child: DropdownButtonFormField<String>(
+                initialValue: _sort,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: context.tr('Sắp xếp tài khoản'),
+                ),
+                items: [
+                  for (final item in {
+                    'newest': 'Mới nhất trước',
+                    'oldest': 'Cũ nhất trước',
+                    'name_asc': 'Tên A–Z',
+                    'name_desc': 'Tên Z–A',
+                  }.entries)
+                    DropdownMenuItem(
+                      value: item.key,
+                      child: Text(context.tr(item.value)),
+                    ),
+                ],
+                onChanged: (value) => setState(() {
+                  _sort = value!;
+                  _page = 1;
+                }),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -274,13 +312,15 @@ class _AdminUsersState extends State<AdminUsers> {
         ),
         const SizedBox(height: 16),
         AdminLoad<AdminPage<AdminUser>>(
-          queryKey: '$_page:$_search:$_role:$_status',
+          queryKey: '$_page:$_search:$_role:$_status:$_verified:$_sort',
           revision: widget.revision,
           load: () => AdminApiService.users(
             page: _page,
             search: _search,
             role: _role,
             status: _status,
+            verified: _verified,
+            sort: _sort,
           ),
           onAccessError: widget.onAccessError,
           builder: (data) => Column(
