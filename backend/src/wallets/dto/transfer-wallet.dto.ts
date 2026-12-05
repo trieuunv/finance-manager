@@ -1,4 +1,4 @@
-import { IsDateString, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsDateString, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 
 export class TransferWalletDto {
   @IsString()
@@ -23,7 +23,11 @@ export class TransferWalletDto {
 
   @IsNumber()
   @IsOptional()
+  @Min(0)
   transferFee?: number;
+
+  @IsUUID()
+  requestId: string;
 
   @IsDateString()
   @IsOptional()
