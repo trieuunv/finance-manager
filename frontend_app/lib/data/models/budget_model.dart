@@ -11,6 +11,9 @@ class BudgetModel {
   final double remaining;
   final double percentage;
   final String status; // OK, WARNING, DANGER
+  final String currency;
+  final bool isComplete;
+  final List<String> missingRates;
   final CategoryModel? category;
 
   BudgetModel({
@@ -24,6 +27,9 @@ class BudgetModel {
     required this.remaining,
     required this.percentage,
     required this.status,
+    this.currency = 'VND',
+    this.isComplete = true,
+    this.missingRates = const [],
     this.category,
   });
 
@@ -39,6 +45,9 @@ class BudgetModel {
       remaining: (json['remaining'] as num?)?.toDouble() ?? 0.0,
       percentage: (json['percentage'] as num?)?.toDouble() ?? 0.0,
       status: json['status'] ?? 'OK',
+      currency: json['currency'] ?? 'VND',
+      isComplete: json['isComplete'] ?? true,
+      missingRates: (json['missingRates'] as List?)?.cast<String>() ?? const [],
       category: json['category'] != null ? CategoryModel.fromJson(json['category']) : null,
     );
   }

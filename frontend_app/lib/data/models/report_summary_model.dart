@@ -32,6 +32,9 @@ class ReportSummaryModel {
   final double totalExpense;
   final double netSavings;
   final List<CategoryBreakdownItem> categoryBreakdown;
+  final String currency;
+  final bool isComplete;
+  final List<String> missingRates;
 
   ReportSummaryModel({
     required this.period,
@@ -41,6 +44,9 @@ class ReportSummaryModel {
     required this.totalExpense,
     required this.netSavings,
     required this.categoryBreakdown,
+    this.currency = 'VND',
+    this.isComplete = true,
+    this.missingRates = const [],
   });
 
   factory ReportSummaryModel.fromJson(Map<String, dynamic> json) {
@@ -57,6 +63,9 @@ class ReportSummaryModel {
       totalExpense: (json['totalExpense'] as num?)?.toDouble() ?? 0.0,
       netSavings: (json['netSavings'] as num?)?.toDouble() ?? 0.0,
       categoryBreakdown: list,
+      currency: json['currency'] ?? 'VND',
+      isComplete: json['isComplete'] ?? true,
+      missingRates: (json['missingRates'] as List?)?.cast<String>() ?? const [],
     );
   }
 }

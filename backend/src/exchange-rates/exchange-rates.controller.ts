@@ -23,12 +23,13 @@ export class ExchangeRatesController {
 
   @Get('convert')
   async convert(@Query() query: ConvertQueryDto) {
-    const result = await this.service.convert(
+    const quote = await this.service.quote(
       query.amount,
       query.from,
       query.to,
+      query.date ? new Date(query.date) : undefined,
     );
-    return { success: true, data: { ...query, result } };
+    return { success: true, data: { ...query, ...quote, result: quote?.result ?? null } };
   }
 
   /** Global rates require a current database-backed administrative role. */

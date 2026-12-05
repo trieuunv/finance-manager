@@ -7,9 +7,18 @@ import '../models/wallet_model.dart';
 
 class WalletFetchResult {
   final List<WalletModel> wallets;
-  final double netWorth;
+  final double? netWorth;
+  final String baseCurrency;
+  final List<String> missingRates;
 
-  WalletFetchResult({required this.wallets, required this.netWorth});
+  WalletFetchResult({required this.wallets, required this.netWorth, required this.baseCurrency, required this.missingRates});
+}
+
+class TransferQuote {
+  final double result;
+  final double rate;
+  final DateTime effectiveDate;
+  const TransferQuote({required this.result, required this.rate, required this.effectiveDate});
 }
 
 class WalletApiService {
@@ -24,8 +33,13 @@ class WalletApiService {
       final list = (resData['data'] as List)
           .map((i) => WalletModel.fromJson(i))
           .toList();
-      final netWorth = (resData['netWorth'] as num?)?.toDouble() ?? 0.0;
-      return WalletFetchResult(wallets: list, netWorth: netWorth);
+      final netWorth = (resData['netWorth'] as num?)?.toDouble();
+      return WalletFetchResult(
+        wallets: list,
+        netWorth: netWorth,
+        baseCurrency: resData['baseCurrency'] ?? 'VND',
+        missingRates: (resData['missingRates'] as List?)?.cast<String>() ?? const [],
+      );
     } else {
       throw Exception(resData['message'] ?? 'Không thể tải danh sách ví');
     }
@@ -106,6 +120,9 @@ class WalletApiService {
     required String fromWalletId,
     required String toWalletId,
     required double amount,
+    required double transferFee,
+    required String requestId,
+    required DateTime transferDate,
     String? note,
   }) async {
     final response = await ApiClient.shared.post(
@@ -115,6 +132,9 @@ class WalletApiService {
         'fromWalletId': fromWalletId,
         'toWalletId': toWalletId,
         'amount': amount,
+        'transferFee': transferFee,
+        'requestId': requestId,
+        'transferDate': transferDate.toIso8601String(),
         'note': note,
       }),
     );
@@ -123,5 +143,33 @@ class WalletApiService {
     if (response.statusCode != 200 && response.statusCode != 201) {
       throw Exception(resData['message'] ?? 'Chuyển tiền thất bại');
     }
+  }
+
+  static Future<TransferQuote> quoteTransfer({
+    required String token,
+    required double amount,
+    required String fromCurrency,
+    required String toCurrency,
+    required DateTime date,
+  }) async {
+    final uri = Uri.parse(ApiConstants.exchangeRateConvert).replace(
+      queryParameters: {
+        'amount': '$amount',
+        'from': fromCurrency,
+        'to': toCurrency,
+        'date': date.toIso8601String(),
+      },
+    );
+    final response = await ApiClient.shared.get(uri, headers: ApiHeaders.auth(token));
+    final body = jsonDecode(response.body);
+    if (response.statusCode == 200 && body['data']?['result'] != null) {
+      final data = body['data'];
+      return TransferQuote(
+        result: (data['result'] as num).toDouble(),
+        rate: (data['rate'] as num).toDouble(),
+        effectiveDate: DateTime.parse(data['effectiveDate']),
+      );
+    }
+    throw Exception(body['message'] ?? 'Chưa có tỷ giá $fromCurrency → $toCurrency');
   }
 }

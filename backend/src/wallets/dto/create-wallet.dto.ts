@@ -1,4 +1,5 @@
-import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { SUPPORTED_CURRENCIES } from '../../common/utils/currencies';
 
 export class CreateWalletDto {
   @IsString()
@@ -13,7 +14,7 @@ export class CreateWalletDto {
   @IsOptional()
   balance?: number;
 
-  @IsString()
+  @IsIn(SUPPORTED_CURRENCIES)
   @IsOptional()
   currency?: string;
 

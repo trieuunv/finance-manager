@@ -1,4 +1,5 @@
-import { IsEmail, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import { SUPPORTED_CURRENCIES } from '../../common/utils/currencies';
 
 export class RegisterDto {
   @IsEmail({}, { message: 'Email không hợp lệ' })
@@ -14,7 +15,7 @@ export class RegisterDto {
   @IsNotEmpty({ message: 'Họ và tên không được để trống' })
   fullName: string;
 
-  @IsString()
+  @IsIn(SUPPORTED_CURRENCIES)
   @IsOptional()
   baseCurrency?: string;
 }

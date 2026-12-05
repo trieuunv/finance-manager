@@ -1,6 +1,5 @@
 import '../widgets/adaptive_tile.dart';
 import '../widgets/adaptive_row.dart';
-import '../../core/services/app_preferences.dart';
 import '../../core/localization/app_strings.dart';
 import '../../core/network/app_failure.dart';
 import '../../core/services/finance_changes.dart';
@@ -43,7 +42,9 @@ class _DashboardTabState extends State<DashboardTab>
   @override
   Future<void> refreshFinance() => _loadDashboardData();
   bool _isLoading = true;
-  double _netWorth = 0.0;
+  double? _netWorth = 0.0;
+  String _baseCurrency = 'VND';
+  List<String> _missingRates = const [];
   ReportSummaryModel? _summary;
   List<BudgetModel> _budgets = [];
   List<TransactionModel> _recentTransactions = [];
@@ -83,6 +84,8 @@ class _DashboardTabState extends State<DashboardTab>
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _netWorth = walletRes.netWorth;
+        _baseCurrency = walletRes.baseCurrency;
+        _missingRates = walletRes.missingRates;
         _summary = summaryRes;
         _budgets = budgetsRes;
         _recentTransactions = recentTxRes;
@@ -104,11 +107,6 @@ class _DashboardTabState extends State<DashboardTab>
     if (_loadError != null) {
       return LoadError(error: _loadError!, onRetry: _loadDashboardData);
     }
-    final currencyFormatter = NumberFormat.simpleCurrency(
-      locale: context.formatLocale,
-      name: AppPreferences.shared.baseCurrency,
-    );
-
     return RefreshIndicator(
       onRefresh: _loadDashboardData,
       color: Theme.of(context).colorScheme.primary,
@@ -277,7 +275,12 @@ class _DashboardTabState extends State<DashboardTab>
                           ),
                           SizedBox(height: 8),
                           Text(
-                            context.money(_netWorth),
+                            _netWorth == null
+                                ? '— $_baseCurrency'
+                                : context.money(
+                                    _netWorth!,
+                                    currency: _baseCurrency,
+                                  ),
                             style: TextStyle(
                               fontSize: 30,
                               fontWeight: FontWeight.bold,
@@ -285,11 +288,45 @@ class _DashboardTabState extends State<DashboardTab>
                               letterSpacing: 0.5,
                             ),
                           ),
+                          if (_missingRates.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              context.tr(
+                                'Tổng tài sản chưa đầy đủ do thiếu tỷ giá: {0}',
+                                [_missingRates.join(', ')],
+                              ),
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
                   SizedBox(height: 16),
+
+                  if (_summary?.isComplete == false) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        context.tr(
+                          'Báo cáo tháng chưa đầy đủ do thiếu tỷ giá: {0}',
+                          [_summary!.missingRates.join(', ')],
+                        ),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
 
                   // Income & Expense Summary Cards
                   AdaptiveRow(
@@ -329,7 +366,12 @@ class _DashboardTabState extends State<DashboardTab>
                                 ),
                                 SizedBox(height: 8),
                                 Text(
-                                  context.money(_summary?.totalIncome ?? 0),
+                                  _summary?.isComplete == false
+                                      ? '— ${_summary!.currency}'
+                                      : context.money(
+                                          _summary?.totalIncome ?? 0,
+                                          currency: _summary?.currency,
+                                        ),
                                   style: TextStyle(
                                     color: Colors.greenAccent,
                                     fontWeight: FontWeight.bold,
@@ -377,7 +419,12 @@ class _DashboardTabState extends State<DashboardTab>
                                 ),
                                 SizedBox(height: 8),
                                 Text(
-                                  context.money(_summary?.totalExpense ?? 0),
+                                  _summary?.isComplete == false
+                                      ? '— ${_summary!.currency}'
+                                      : context.money(
+                                          _summary?.totalExpense ?? 0,
+                                          currency: _summary?.currency,
+                                        ),
                                   style: TextStyle(
                                     color: Colors.redAccent,
                                     fontWeight: FontWeight.bold,
@@ -408,6 +455,10 @@ class _DashboardTabState extends State<DashboardTab>
                       final catName =
                           b.category?.name ?? context.tr('Tổng Hạn Mức');
                       final progress = (b.percentage / 100).clamp(0.0, 1.0);
+                      final budgetFormatter = NumberFormat.simpleCurrency(
+                        locale: context.formatLocale,
+                        name: b.currency,
+                      );
                       Color progressColor = Colors.greenAccent;
                       if (b.status == 'WARNING') {
                         progressColor = Colors.amberAccent;
@@ -441,7 +492,9 @@ class _DashboardTabState extends State<DashboardTab>
                                     ),
                                   ),
                                   Text(
-                                    '${b.percentage}% (${AmountPrivacy.format(currencyFormatter, b.spent)} / ${AmountPrivacy.format(currencyFormatter, b.amount)})',
+                                    b.isComplete
+                                        ? '${b.percentage}% (${AmountPrivacy.format(budgetFormatter, b.spent)} / ${AmountPrivacy.format(budgetFormatter, b.amount)})'
+                                        : '— ${b.currency}',
                                     style: TextStyle(
                                       color: progressColor,
                                       fontSize: 12,
@@ -451,15 +504,25 @@ class _DashboardTabState extends State<DashboardTab>
                                 ],
                               ),
                               SizedBox(height: 8),
-                              LinearProgressIndicator(
-                                value: progress,
-                                backgroundColor: Theme.of(context)
-                                    .colorScheme
-                                    .outlineVariant,
-                                color: progressColor,
-                                minHeight: 8,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
+                              if (b.isComplete)
+                                LinearProgressIndicator(
+                                  value: progress,
+                                  backgroundColor: Theme.of(context)
+                                      .colorScheme
+                                      .outlineVariant,
+                                  color: progressColor,
+                                  minHeight: 8,
+                                  borderRadius: BorderRadius.circular(4),
+                                )
+                              else
+                                Text(
+                                  context.tr('Thiếu tỷ giá: {0}', [
+                                    b.missingRates.join(', '),
+                                  ]),
+                                  style: TextStyle(
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
+                                ),
                             ],
                           ),
                         ),

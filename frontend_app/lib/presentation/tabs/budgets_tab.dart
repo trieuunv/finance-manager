@@ -152,7 +152,12 @@ class _BudgetsTabState extends State<BudgetsTab>
                 backgroundColor: Theme.of(context).colorScheme.primaryContainer,
               ),
               onPressed: () async {
-                final amount = context.parseAmount(amountCtrl.text) ?? 0;
+                final amount =
+                    context.parseAmount(
+                      amountCtrl.text,
+                      currency: AppPreferences.shared.baseCurrency,
+                    ) ??
+                    0;
                 if (amount <= 0) return;
 
                 final token = await StorageService.getToken();
@@ -231,9 +236,9 @@ class _BudgetsTabState extends State<BudgetsTab>
     if (_loadError != null) {
       return LoadError(error: _loadError!, onRetry: _loadBudgets);
     }
-    final currencyFormatter = NumberFormat.simpleCurrency(
+    NumberFormat formatterFor(String currency) => NumberFormat.simpleCurrency(
       locale: context.formatLocale,
-      name: AppPreferences.shared.baseCurrency,
+      name: currency,
     );
 
     return RefreshIndicator(
@@ -390,6 +395,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                     separatorBuilder: (_, _) => SizedBox(height: 12),
                     itemBuilder: (context, index) {
                       final budget = _budgets[index];
+                      final currencyFormatter = formatterFor(budget.currency);
                       final catName =
                           budget.category?.name ??
                           context.tr('Tổng Chi Tiêu Tất Cả Danh Mục');
@@ -466,6 +472,19 @@ class _BudgetsTabState extends State<BudgetsTab>
                                   ),
                                 ],
                               ),
+                              if (!budget.isComplete) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  context.tr(
+                                    'Chưa thể tính đầy đủ do thiếu tỷ giá: {0}',
+                                    [budget.missingRates.join(', ')],
+                                  ),
+                                  style: TextStyle(
+                                    color: Theme.of(context).colorScheme.error,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                               SizedBox(height: 12),
                               AdaptiveRow(
                                 mainAxisAlignment:
@@ -473,10 +492,12 @@ class _BudgetsTabState extends State<BudgetsTab>
                                 children: [
                                   Text(
                                     context.tr('Đã dùng: {0}', [
-                                      AmountPrivacy.format(
-                                        currencyFormatter,
-                                        budget.spent,
-                                      ),
+                                      budget.isComplete
+                                          ? AmountPrivacy.format(
+                                              currencyFormatter,
+                                              budget.spent,
+                                            )
+                                          : '— ${budget.currency}',
                                     ]),
                                     style: TextStyle(
                                       color: Theme.of(context)
@@ -501,47 +522,49 @@ class _BudgetsTabState extends State<BudgetsTab>
                                   ),
                                 ],
                               ),
-                              SizedBox(height: 8),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: LinearProgressIndicator(
-                                  value: progress,
-                                  backgroundColor: Theme.of(context)
-                                      .colorScheme
-                                      .outlineVariant,
-                                  color: statusColor,
-                                  minHeight: 10,
+                              if (budget.isComplete) ...[
+                                SizedBox(height: 8),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: LinearProgressIndicator(
+                                    value: progress,
+                                    backgroundColor: Theme.of(context)
+                                        .colorScheme
+                                        .outlineVariant,
+                                    color: statusColor,
+                                    minHeight: 10,
+                                  ),
                                 ),
-                              ),
-                              SizedBox(height: 8),
-                              AdaptiveRow(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    statusText,
-                                    style: TextStyle(
-                                      color: statusColor,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  Text(
-                                    context.tr('Còn lại: {0} ({1}%)', [
-                                      AmountPrivacy.format(
-                                        currencyFormatter,
-                                        budget.remaining,
+                                SizedBox(height: 8),
+                                AdaptiveRow(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      statusText,
+                                      style: TextStyle(
+                                        color: statusColor,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
                                       ),
-                                      budget.percentage,
-                                    ]),
-                                    style: TextStyle(
-                                      color: statusColor,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
                                     ),
-                                  ),
-                                ],
-                              ),
+                                    Text(
+                                      context.tr('Còn lại: {0} ({1}%)', [
+                                        AmountPrivacy.format(
+                                          currencyFormatter,
+                                          budget.remaining,
+                                        ),
+                                        budget.percentage,
+                                      ]),
+                                      style: TextStyle(
+                                        color: statusColor,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ],
                           ),
                         ),

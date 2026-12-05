@@ -2,6 +2,18 @@ import 'admin_translations.dart';
 
 // Shared source-message catalog for Vietnamese and English.
 const englishTranslations = <String, String>{
+  'Báo cáo chưa đầy đủ do thiếu tỷ giá: {0}':
+      'Report is incomplete because exchange rates are missing: {0}',
+  'Báo cáo tháng chưa đầy đủ do thiếu tỷ giá: {0}': 'This month’s report is incomplete because exchange rates are missing: {0}',
+  'Tổng tài sản chưa đầy đủ do thiếu tỷ giá: {0}':
+      'Net worth is incomplete because exchange rates are missing: {0}',
+  'Chưa thể tính đầy đủ do thiếu tỷ giá: {0}':
+      'This total is incomplete because exchange rates are missing: {0}',
+  'Thiếu tỷ giá: {0}': 'Missing exchange rates: {0}',
+  'Sửa giao dịch chuyển tiền': 'Edit transfer',
+  'Ví nguồn': 'Source wallet',
+  'Ví đích': 'Destination wallet',
+  'Phí chuyển khoản': 'Transfer fee',
   ...adminEnglishTranslations,
   'Tài khoản đã bị tạm khóa': 'This account has been suspended.',
   'Cần chuyển tài khoản quản trị về USER trước khi xóa tài khoản': 'An administrator must change this account to USER before it can be deleted.',
@@ -18,11 +30,13 @@ const englishTranslations = <String, String>{
   'Từ ngày': 'From date',
   'Đến ngày': 'To date',
   'Không giới hạn': 'Any date',
-  'Ngày bắt đầu phải trước ngày kết thúc': 'Start date must be on or before end date',
+  'Ngày bắt đầu phải trước ngày kết thúc':
+      'Start date must be on or before end date',
   'Khoảng ngày không hợp lệ': 'Invalid date range',
   'Số tiền tối thiểu': 'Minimum amount',
   'Số tiền tối đa': 'Maximum amount',
-  'Số tiền tối thiểu phải nhỏ hơn hoặc bằng số tiền tối đa': 'Minimum amount must not exceed maximum amount',
+  'Số tiền tối thiểu phải nhỏ hơn hoặc bằng số tiền tối đa':
+      'Minimum amount must not exceed maximum amount',
   'Tất cả tiền tệ': 'All currencies',
   'Lọc và sắp xếp theo số tiền gốc trong ví. Chọn tiền tệ để so sánh cùng đơn vị.': 'Filter and sort by the original wallet amount. Choose a currency to compare the same unit.',
   'Áp dụng': 'Apply',
@@ -35,7 +49,8 @@ const englishTranslations = <String, String>{
   'Không thể lưu tìm kiếm': 'Could not save search',
   'Không thể xóa tìm kiếm': 'Could not delete search',
   'Xóa tìm kiếm đã lưu?': 'Delete saved search?',
-  'Chưa có tìm kiếm đã lưu. Lưu bộ lọc hiện tại để dùng lại.': 'No saved searches yet. Save your current filters to reuse them.',
+  'Chưa có tìm kiếm đã lưu. Lưu bộ lọc hiện tại để dùng lại.':
+      'No saved searches yet. Save your current filters to reuse them.',
   'Đổi tên': 'Rename',
   'Không còn tồn tại': 'No longer available',
   'Tiền tệ': 'Currency',

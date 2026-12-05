@@ -104,7 +104,7 @@ class _ReportsTabState extends State<ReportsTab>
     }
     final currencyFormatter = NumberFormat.simpleCurrency(
       locale: context.formatLocale,
-      name: AppPreferences.shared.baseCurrency,
+      name: _summary?.currency ?? AppPreferences.shared.baseCurrency,
     );
 
     return RefreshIndicator(
@@ -193,187 +193,219 @@ class _ReportsTabState extends State<ReportsTab>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Summary Cards Overview
-                        AdaptiveRow(
-                          children: [
-                            _buildSummaryTile(
-                              context.tr('Tổng Thu'),
-                              _summary!.totalIncome,
-                              Colors.greenAccent,
-                              currencyFormatter,
-                            ),
-                            SizedBox(width: 8),
-                            _buildSummaryTile(
-                              context.tr('Tổng Chi'),
-                              _summary!.totalExpense,
-                              Colors.redAccent,
-                              currencyFormatter,
-                            ),
-                            SizedBox(width: 8),
-                            _buildSummaryTile(
-                              context.tr('Thặng Dư'),
-                              _summary!.netSavings,
-                              Theme.of(context).colorScheme.primary,
-                              currencyFormatter,
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 24),
-
-                        // Donut Chart Header
-                        Text(
-                          context.tr('Cơ Cấu Chi Tiêu Theo Danh Mục'),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurface,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        SizedBox(height: 16),
-
-                        if (_summary!.categoryBreakdown.isEmpty)
+                        if (!_summary!.isComplete) ...[
                           Container(
-                            padding: EdgeInsets.all(32),
-                            alignment: Alignment.center,
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
                               color: Theme.of(context)
                                   .colorScheme
-                                  .surfaceContainer,
-                              borderRadius: BorderRadius.circular(16),
+                                  .errorContainer,
+                              borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
                               context.tr(
-                                'Chưa có chi tiêu nào trong tháng này',
+                                'Báo cáo chưa đầy đủ do thiếu tỷ giá: {0}',
+                                [_summary!.missingRates.join(', ')],
                               ),
                               style: TextStyle(
                                 color: Theme.of(context)
                                     .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                            ),
-                          )
-                        else ...[
-                          // Donut Chart Widget
-                          SizedBox(
-                            height: 220,
-                            child: PieChart(
-                              PieChartData(
-                                pieTouchData: PieTouchData(
-                                  touchCallback:
-                                      (FlTouchEvent event, pieTouchResponse) {
-                                        setState(() {
-                                          if (!event
-                                                  .isInterestedForInteractions ||
-                                              pieTouchResponse == null ||
-                                              pieTouchResponse.touchedSection ==
-                                                  null) {
-                                            _touchedIndex = -1;
-                                            return;
-                                          }
-                                          _touchedIndex = pieTouchResponse
-                                              .touchedSection!
-                                              .touchedSectionIndex;
-                                        });
-                                      },
-                                ),
-                                borderData: FlBorderData(show: false),
-                                sectionsSpace: 3,
-                                centerSpaceRadius: 45,
-                                sections: _buildPieSections(),
+                                    .onErrorContainer,
                               ),
                             ),
                           ),
-                          SizedBox(height: 20),
+                          const SizedBox(height: 16),
+                        ],
+                        if (_summary!.isComplete) ...[
+                          // Summary Cards Overview
+                          AdaptiveRow(
+                            children: [
+                              _buildSummaryTile(
+                                context.tr('Tổng Thu'),
+                                _summary!.totalIncome,
+                                Colors.greenAccent,
+                                currencyFormatter,
+                              ),
+                              SizedBox(width: 8),
+                              _buildSummaryTile(
+                                context.tr('Tổng Chi'),
+                                _summary!.totalExpense,
+                                Colors.redAccent,
+                                currencyFormatter,
+                              ),
+                              SizedBox(width: 8),
+                              _buildSummaryTile(
+                                context.tr('Thặng Dư'),
+                                _summary!.netSavings,
+                                Theme.of(context).colorScheme.primary,
+                                currencyFormatter,
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: 24),
 
-                          // Breakdown List
+                          // Donut Chart Header
                           Text(
-                            context.tr('Chi Tiết Danh Mục'),
+                            context.tr('Cơ Cấu Chi Tiêu Theo Danh Mục'),
                             style: TextStyle(
                               color: Theme.of(context).colorScheme.onSurface,
                               fontWeight: FontWeight.bold,
-                              fontSize: 15,
+                              fontSize: 16,
                             ),
                           ),
-                          SizedBox(height: 10),
+                          SizedBox(height: 16),
 
-                          ListView.separated(
-                            shrinkWrap: true,
-                            physics: NeverScrollableScrollPhysics(),
-                            itemCount: _summary!.categoryBreakdown.length,
-                            separatorBuilder: (_, _) => SizedBox(height: 8),
-                            itemBuilder: (context, index) {
-                              final item = _summary!.categoryBreakdown[index];
-                              final color = parseColor(item.categoryColor);
-
-                              return Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
+                          if (_summary!.categoryBreakdown.isEmpty)
+                            Container(
+                              padding: EdgeInsets.all(32),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainer,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Text(
+                                context.tr(
+                                  'Chưa có chi tiêu nào trong tháng này',
                                 ),
-                                decoration: BoxDecoration(
+                                style: TextStyle(
                                   color: Theme.of(context)
                                       .colorScheme
-                                      .surfaceContainer,
-                                  borderRadius: BorderRadius.circular(12),
+                                      .onSurfaceVariant,
                                 ),
-                                child: AdaptiveRow(
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 16,
-                                      backgroundColor: color.withValues(
-                                        alpha: 0.2,
-                                      ),
-                                      child: Icon(
-                                        getCategoryIconData(item.categoryIcon),
-                                        color: color,
-                                        size: 18,
-                                      ),
-                                    ),
-                                    SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            item.categoryName,
-                                            style: TextStyle(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .onSurface,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                          SizedBox(height: 2),
-                                          Text(
-                                            context.tr('{0}% tổng chi', [
-                                              item.percentage,
-                                            ]),
-                                            style: TextStyle(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .onSurfaceVariant,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Text(
-                                      context.money(item.totalAmount),
-                                      style: TextStyle(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurface,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ],
+                              ),
+                            )
+                          else ...[
+                            // Donut Chart Widget
+                            SizedBox(
+                              height: 220,
+                              child: PieChart(
+                                PieChartData(
+                                  pieTouchData: PieTouchData(
+                                    touchCallback:
+                                        (FlTouchEvent event, pieTouchResponse) {
+                                          setState(() {
+                                            if (!event
+                                                    .isInterestedForInteractions ||
+                                                pieTouchResponse == null ||
+                                                pieTouchResponse
+                                                        .touchedSection ==
+                                                    null) {
+                                              _touchedIndex = -1;
+                                              return;
+                                            }
+                                            _touchedIndex = pieTouchResponse
+                                                .touchedSection!
+                                                .touchedSectionIndex;
+                                          });
+                                        },
+                                  ),
+                                  borderData: FlBorderData(show: false),
+                                  sectionsSpace: 3,
+                                  centerSpaceRadius: 45,
+                                  sections: _buildPieSections(),
                                 ),
-                              );
-                            },
-                          ),
+                              ),
+                            ),
+                            SizedBox(height: 20),
+
+                            // Breakdown List
+                            Text(
+                              context.tr('Chi Tiết Danh Mục'),
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.onSurface,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                            ),
+                            SizedBox(height: 10),
+
+                            ListView.separated(
+                              shrinkWrap: true,
+                              physics: NeverScrollableScrollPhysics(),
+                              itemCount: _summary!.categoryBreakdown.length,
+                              separatorBuilder: (_, _) => SizedBox(height: 8),
+                              itemBuilder: (context, index) {
+                                final item = _summary!.categoryBreakdown[index];
+                                final color = parseColor(item.categoryColor);
+
+                                return Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 12,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainer,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: AdaptiveRow(
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 16,
+                                        backgroundColor: color.withValues(
+                                          alpha: 0.2,
+                                        ),
+                                        child: Icon(
+                                          getCategoryIconData(
+                                            item.categoryIcon,
+                                          ),
+                                          color: color,
+                                          size: 18,
+                                        ),
+                                      ),
+                                      SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              item.categoryName,
+                                              style: TextStyle(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurface,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            SizedBox(height: 2),
+                                            Text(
+                                              context.tr('{0}% tổng chi', [
+                                                item.percentage,
+                                              ]),
+                                              style: TextStyle(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        context.money(
+                                          item.totalAmount,
+                                          currency: _summary!.currency,
+                                        ),
+                                        style: TextStyle(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurface,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
                         ],
                       ],
                     ),
