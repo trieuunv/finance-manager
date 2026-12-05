@@ -15,7 +15,10 @@ class BudgetAlertInfo {
   factory BudgetAlertInfo.fromJson(Map<String, dynamic> json) {
     return BudgetAlertInfo(
       hasWarning: json['has_warning'] ?? json['hasWarning'] ?? false,
-      budgetPercentage: (json['budget_percentage'] ?? json['budgetPercentage'] as num?)?.toDouble() ?? 0.0,
+      budgetPercentage:
+          (json['budget_percentage'] ?? json['budgetPercentage'] as num?)
+              ?.toDouble() ??
+          0.0,
       message: json['message'] ?? '',
     );
   }
@@ -30,6 +33,9 @@ class TransactionModel {
   final String type; // EXPENSE, INCOME, TRANSFER
   final String? fromWalletId;
   final String? toWalletId;
+  final String? destinationWalletId;
+  final double transferFee;
+  final double? destinationAmount;
   final DateTime transactionDate;
   final String? note;
   final WalletModel? wallet;
@@ -46,6 +52,9 @@ class TransactionModel {
     required this.type,
     this.fromWalletId,
     this.toWalletId,
+    this.destinationWalletId,
+    this.transferFee = 0,
+    this.destinationAmount,
     required this.transactionDate,
     this.note,
     this.wallet,
@@ -64,14 +73,25 @@ class TransactionModel {
       type: json['type'] ?? 'EXPENSE',
       fromWalletId: json['fromWalletId'],
       toWalletId: json['toWalletId'],
+      destinationWalletId: json['destinationWalletId'],
+      transferFee: (json['transferFee'] as num?)?.toDouble() ?? 0,
+      destinationAmount: (json['destinationAmount'] as num?)?.toDouble(),
       transactionDate: json['transactionDate'] != null
           ? DateTime.parse(json['transactionDate'])
           : DateTime.now(),
       note: json['note'],
-      wallet: json['wallet'] != null ? WalletModel.fromJson(json['wallet']) : null,
-      category: json['category'] != null ? CategoryModel.fromJson(json['category']) : null,
-      fromWallet: json['fromWallet'] != null ? WalletModel.fromJson(json['fromWallet']) : null,
-      toWallet: json['toWallet'] != null ? WalletModel.fromJson(json['toWallet']) : null,
+      wallet: json['wallet'] != null
+          ? WalletModel.fromJson(json['wallet'])
+          : null,
+      category: json['category'] != null
+          ? CategoryModel.fromJson(json['category'])
+          : null,
+      fromWallet: json['fromWallet'] != null
+          ? WalletModel.fromJson(json['fromWallet'])
+          : null,
+      toWallet: json['destinationWallet'] != null
+          ? WalletModel.fromJson(json['destinationWallet'])
+          : null,
     );
   }
 }
