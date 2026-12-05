@@ -1,5 +1,10 @@
+import 'admin_translations.dart';
+
 // Shared source-message catalog for Vietnamese and English.
 const englishTranslations = <String, String>{
+  ...adminEnglishTranslations,
+  'Tài khoản đã bị tạm khóa': 'This account has been suspended.',
+  'Cần chuyển tài khoản quản trị về USER trước khi xóa tài khoản': 'An administrator must change this account to USER before it can be deleted.',
   'Bộ lọc nâng cao': 'Advanced filters',
   'Bộ lọc nâng cao{0}': 'Advanced filters{0}',
   'Mới nhất trước': 'Newest first',

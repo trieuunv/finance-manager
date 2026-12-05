@@ -20,6 +20,7 @@ import { OcrModule } from './ocr/ocr.module';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { SplitBillsModule } from './split-bills/split-bills.module';
 import { GroupsModule } from './groups/groups.module';
+import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { GroupsModule } from './groups/groups.module';
     PrismaModule,
     ExchangeRatesModule,
     AuthModule,
+    AdminModule,
     WalletsModule,
     CategoriesModule,
     TransactionsModule,

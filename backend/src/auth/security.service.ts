@@ -5,7 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, User } from '@prisma/client';
+import { Prisma, User, UserStatus } from '@prisma/client';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -71,6 +71,7 @@ export class SecurityService {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
     });
+    if (user.status === UserStatus.SUSPENDED) throw new UnauthorizedException('Tài khoản đã bị tạm khóa');
     if (
       expectedVersion !== undefined &&
       expectedVersion !== user.sessionVersion
@@ -119,6 +120,8 @@ export class SecurityService {
       where: { id: userId },
       select: {
         id: true,
+        role: true,
+        status: true,
         email: true,
         fullName: true,
         baseCurrency: true,
@@ -201,6 +204,7 @@ export class SecurityService {
       });
       if (
         !challenge ||
+        challenge.user.status === UserStatus.SUSPENDED ||
         challenge.expiresAt <= new Date() ||
         challenge.userVersion !== challenge.user.sessionVersion ||
         !challenge.user.twoFactorEnabled

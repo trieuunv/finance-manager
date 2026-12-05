@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { UserStatus } from '@prisma/client';
 
 export const tokenHash = (token: string) =>
   createHash('sha256').update(token).digest('hex');
@@ -50,8 +51,9 @@ export class SessionService {
     const session = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.findUniqueOrThrow({
         where: { id: userId },
-        select: { sessionVersion: true, twoFactorEnabled: true },
+        select: { sessionVersion: true, twoFactorEnabled: true, status: true },
       });
+      if (user.status === UserStatus.SUSPENDED) throw new UnauthorizedException('Tài khoản đã bị tạm khóa');
       if (
         expectedVersion !== undefined &&
         expectedVersion !== user.sessionVersion
@@ -94,6 +96,7 @@ export class SessionService {
       const current = record.session;
       if (
         current.revokedAt ||
+        current.user.status === UserStatus.SUSPENDED ||
         current.expiresAt <= new Date() ||
         current.userVersion !== current.user.sessionVersion ||
         (current.user.twoFactorEnabled && !current.mfaVerifiedAt)

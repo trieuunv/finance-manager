@@ -3,6 +3,12 @@ class UserModel {
   final bool emailVerified;
   final String language;
   final bool onboardingCompleted;
+  final String role;
+  final String status;
+  bool get canOpenAdmin =>
+      status == 'ACTIVE' &&
+      emailVerified &&
+      ['ADMIN', 'SUPER_ADMIN'].contains(role);
   final String id;
   final String email;
   final String fullName;
@@ -14,6 +20,8 @@ class UserModel {
     this.emailVerified = false,
     this.language = 'vi',
     this.onboardingCompleted = true,
+    this.role = 'USER',
+    this.status = 'ACTIVE',
     required this.id,
     required this.email,
     required this.fullName,
@@ -27,6 +35,8 @@ class UserModel {
       emailVerified: json['emailVerified'] ?? false,
       language: json['language'] ?? 'vi',
       onboardingCompleted: json['onboardingCompleted'] ?? true,
+      role: json['role'] as String? ?? 'USER',
+      status: json['status'] as String? ?? 'ACTIVE',
       id: json['id'] ?? '',
       email: json['email'] ?? '',
       fullName: json['fullName'] ?? '',
@@ -41,6 +51,8 @@ class UserModel {
       'emailVerified': emailVerified,
       'language': language,
       'onboardingCompleted': onboardingCompleted,
+      'role': role,
+      'status': status,
       'id': id,
       'email': email,
       'fullName': fullName,

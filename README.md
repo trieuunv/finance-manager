@@ -99,6 +99,15 @@ New accounts can name their first wallet, choose a base currency, and set an ope
 
 See [user experience and rollout](documents/user-experience.md) for API behavior, migration requirements, and validation. Run `npm run test:onboarding:integration` in `backend` for isolated PostgreSQL checks and `flutter test` in `frontend_app` for UI checks.
 
+## Admin platform
+
+The platform provides database-backed USER/ADMIN/SUPER_ADMIN roles, protected
+administration APIs, and a Flutter management portal. Eligible administrators can
+open **Home → Options → Management portal** to view operational metrics and manage
+accounts, system categories, exchange rates, and audit history. See
+[Admin platform](documents/admin-platform.md) for permissions, endpoints, migration,
+and explicit initial-administrator bootstrap.
+
 ## Transaction search
 
 Transaction history also supports advanced date/amount/currency filters, stable

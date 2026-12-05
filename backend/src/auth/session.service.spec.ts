@@ -63,6 +63,16 @@ describe('device sessions and refresh rotation', () => {
     await expect(service.create('u1')).rejects.toThrow('Two-factor');
     expect(prisma.authSession.create).not.toHaveBeenCalled();
   });
+  it('cannot create or refresh sessions for a suspended account', async () => {
+    prisma.user.findUniqueOrThrow.mockResolvedValue({ sessionVersion: 4, status: 'SUSPENDED' });
+    await expect(service.create('u1')).rejects.toThrow('Tài khoản đã bị tạm khóa');
+    expect(prisma.authSession.create).not.toHaveBeenCalled();
+    prisma.sessionRefreshToken.findUnique.mockResolvedValue({
+      id: 'r1', session: { ...session, user: { ...session.user, status: 'SUSPENDED' } },
+    });
+    await expect(service.refresh('fixture')).rejects.toThrow();
+    expect(prisma.sessionRefreshToken.create).not.toHaveBeenCalled();
+  });
   it('rejects primary proof from before a credential change', async () => {
     await expect(
       service.create('u1', undefined, 'password', false, 3),

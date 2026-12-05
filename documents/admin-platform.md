@@ -1,0 +1,230 @@
+# Admin platform: RBAC and protected APIs
+
+This backend foundation exposes administration through the existing JWT/device
+session authentication. Roles are stored on the user row, loaded on every
+authenticated request, and returned by registration, sign-in and `/auth/me`.
+The Flutter application includes a management portal with an operational dashboard,
+account management, shared categories, exchange rates and audit history.
+
+## Management portal
+
+Sign in with an active, verified ADMIN or SUPER_ADMIN account, then open
+**Home → Options → Management portal**. Older cached profiles default to USER;
+the menu entry is a navigation hint, and `/admin/me` checks current permissions
+before any administrative data is loaded. The first administrator must still be
+bootstrapped as described below, then sign in again.
+
+Wide screens use a sidebar; small screens use a scrollable navigation drawer.
+The portal follows the app's English/Vietnamese and light/dark preferences. User,
+category and audit lists use server pagination. Account search supports name/email,
+role, status and email verification; an exact account ID can also be searched.
+Account order supports newest, oldest and name in either direction, with an ID
+tie breaker. Category filters support name, type, archive state and roots.
+Filters and page selection survive switching between sections and normal refreshes.
+
+Account actions respect the server's permission/target-role policy; self-modification
+and ADMIN management of other administrative accounts are unavailable in the UI.
+Changes require a confirmation with a 3–500-character reason. Shared category roots
+can be created from the toolbar; use an active root's menu to create its children.
+Existing categories keep their type and parent. Rates support up to six localized
+decimal places; editing preserves the currency pair and effective date. Rate lists
+show at most 200 recent records, matching the existing API, with currency-pair filters.
+
+### Account management and suspension
+
+Open an account's details to view current metadata and its paginated action history
+(five events per page), including the actor ID, timestamp, reason and status before
+and after suspension/reactivation. Actions are also available directly from details.
+ADMIN can edit USER display names; SUPER_ADMIN can edit other accounts. Self-service
+profile/security settings handle the operator's own account. Administrative edits
+accept only `fullName` and a reason; emails, passwords and verification/MFA state
+cannot be changed through this endpoint. Name edits preserve sign-in sessions and
+record `USER_PROFILE_UPDATED` with the changed field name, without retaining old/new
+personal names in audit history.
+
+The portal submits `expectedUpdatedAt` for name edits and status changes, together
+with `expectedStatus` for suspension/reactivation. The API checks these inside the
+administrative transaction and returns 409 when the view is stale, without changing
+the account, revoking sessions or creating an audit event. A conditional update also
+detects concurrent self-service profile edits. These fields are optional for existing
+API clients. The portal locks a conflicting form until the operator closes it and
+reloads data; it does not resubmit a stale operation. Reopening an account never
+restores old credentials or device registrations; the user must sign in again.
+
+Every navigation, manual refresh and app resume rechecks administrative access.
+Automatic refresh runs once per minute while the portal is foreground and current,
+and can be paused in Options. Data and open forms are removed when access validation
+fails; administrative records are held in memory, not written to device preferences.
+Network failures during writes do not cause automatic resubmission. The form is
+locked until the operator closes it and checks refreshed data/audit history.
+
+## Operational dashboard
+
+`GET /admin/operations?days=7|30|90` requires `overview:read`, returns `no-store`,
+and aggregates existing records without a new schema migration. The response's
+`generatedAt` identifies its snapshot. Daily signup and administrative-action
+series contain every selected UTC day, including zero days; today is incomplete.
+The UI renders both an interactive chart and an expandable table of those values.
+
+Point-in-time counters include valid sign-in sessions, ACTIVE unverified users,
+ACTIVE MFA-enabled users and active recurring schedules whose next date is due.
+A valid session must be unexpired/unrevoked, match the account's current session
+version and ACTIVE status, and have completed MFA when that account requires it.
+Raw SQL date bounds explicitly use UTC timestamps so counts are independent of
+the database session time zone. Daily totals and their underlying rows are read
+in a repeatable-read transaction.
+
+Notification counters group delivery rows whose non-cancelled event is scheduled
+within the selected window, up to the snapshot time. `UNKNOWN`, `RETRY`, `EXPIRED`
+and `UNCONFIGURED` form the **Needs review** group; other groups are pending,
+sending, sent, local, skipped and other. These are record states, not a worker
+heartbeat, provider uptime measurement or promise of successful delivery. Due
+recurring counts likewise do not represent an execution history. No message
+bodies, push tokens, session credentials or personal financial amounts are exposed.
+
+## Roles and permissions
+
+| Capability | USER | ADMIN | SUPER_ADMIN |
+| --- | --- | --- | --- |
+| Personal and group features with existing ownership checks | Yes | Yes | Yes |
+| Administrative overview, account metadata, audit history | No | Yes | Yes |
+| Correct account display names with an audit reason | No | USER targets only | Other accounts |
+| Create/edit/archive shared system categories; update global rates | No | Yes | Yes |
+| Suspend/reactivate accounts; revoke their sessions | No | USER targets only | Other accounts |
+| Assign USER, ADMIN or SUPER_ADMIN | No | No | Other accounts |
+
+Administrative access also requires an ACTIVE account and a verified email. All
+existing MFA checks remain enforced when enabled. The API does not require MFA
+enrollment as an additional condition. Roles in JWT claims, request bodies,
+profile updates, registration or personal backups never grant privileges.
+The former `ADMIN_EMAILS` runtime allowlist no longer grants access.
+
+`AdminGuard` gates administrative identities. `PermissionsGuard` requires explicit
+`@RequirePermissions` metadata and denies methods with no declared permission.
+The role-to-permission mapping is in `backend/src/common/security/permissions.ts`.
+New admin handlers must run JWT, admin and permission guards in that order.
+
+Administrative mutations recheck the actor's current database role, verification,
+status and live session inside their transaction. They share a PostgreSQL advisory
+lock with the operator bootstrap and account deletion, preventing concurrent role
+changes from defeating target-role or last-administrator checks.
+
+Users cannot change their own administrative role/status or use admin forced
+logout on themselves; their existing self-service security endpoints remain
+available. ADMIN cannot manage ADMIN or SUPER_ADMIN targets. Role grants require
+an active, verified recipient. Demoting or suspending the last active verified
+SUPER_ADMIN is rejected. Administrative accounts must be demoted to USER by
+another SUPER_ADMIN before self-service account deletion is allowed.
+
+## Endpoints
+
+Routes below use `/api/v1`. Supply `Authorization: Bearer <accessToken>`.
+Missing/expired/revoked/suspended credentials return 401; insufficient role or
+permissions return 403; unknown targets return 404; invalid input returns 400.
+
+| Method and route | Purpose |
+| --- | --- |
+| `GET /admin/me` | Current administrative role and permission identifiers |
+| `GET /admin/overview` | User, status, administrator, wallet, transaction and system-category counts |
+| `GET /admin/operations` | UTC daily activity, valid sessions and operational counters; optional `days=7\|30\|90` |
+| `GET /admin/users` | Paginated metadata; optional `search` (name/email or exact ID), `role`, `status`, `verified=true\|false`, `sort=newest\|oldest\|name_asc\|name_desc` |
+| `GET /admin/users/:id` | Account metadata only |
+| `PATCH /admin/users/:id` | `{fullName, reason, expectedUpdatedAt?}`; audited display-name correction |
+| `PATCH /admin/users/:id/role` | `{role, reason}`; SUPER_ADMIN only |
+| `PATCH /admin/users/:id/status` | `{status: "ACTIVE" \| "SUSPENDED", reason, expectedStatus?, expectedUpdatedAt?}` |
+| `POST /admin/users/:id/revoke-sessions` | `{reason}`; force sign-out on all devices |
+| `GET /admin/categories` | Paginated shared categories; optional `search`, `type=EXPENSE\|INCOME`, `archived=true\|false`, `rootOnly=true\|false`; includes parent ID/name |
+| `POST /admin/categories` | `{name, type, parentId?, icon?, color?, reason}` |
+| `PATCH /admin/categories/:id` | `{name?, icon?, color?, isArchived?, reason}` |
+| `GET /admin/audit-logs` | Paginated audit history; optional `actorId`, `targetType`, `targetId` |
+| `POST /exchange-rates` | Existing rate payload; now requires `rates:manage` and records an audit event |
+
+List routes accept `page` (default 1) and `limit` (default 20, maximum 100) and
+return `{success, data, meta: {total, page, limit, totalPages}}`. Sort order has a
+deterministic ID tie breaker. `reason` is trimmed and must contain 3–500 characters.
+Unknown fields and unsupported enum values are rejected. Account responses contain
+ID, name, email, role/status, verification/MFA booleans and timestamps; they exclude
+passwords, secrets, provider subjects, tokens, sessions and financial records.
+Administrative responses use `Cache-Control: no-store`.
+
+Suspending/reactivating an account or changing its role increments its session
+version, revokes device sessions, removes pending MFA challenges, and disables
+push-device registrations in the same transaction. Previously issued access and
+refresh credentials stay invalid even after reactivation. Suspended users cannot
+sign in, refresh, complete MFA or access existing authenticated personal APIs.
+Forced logout preserves ACTIVE status, so the user may sign in again.
+
+System categories always have `userId=null`. A child must belong to an active
+system root of the same EXPENSE/INCOME type; private parents and deeper hierarchies
+are rejected. Editing cannot move a category or change its type. Archiving a parent
+archives its children; restore the parent before restoring a child. Categories are
+not deleted, preserving historical financial references and existing personal
+category ownership protections.
+
+## Audit behavior
+
+Role/status changes, forced logout, system-category changes, bootstrap and global
+rate writes create audit events atomically with their changes. If audit storage
+fails, the write and session invalidation roll back. No-op role/status updates do
+not create events. Rate writes use the fixed reason `Update global exchange rate`
+to preserve the existing endpoint payload.
+
+Audit rows record actor ID/role, action, target type/ID, reason, bounded before/after
+values and timestamp. Profile edits store only the changed field name. No API allows editing/deleting these events. They have no
+user foreign key, so account deletion does not erase audit history; only opaque
+user IDs are retained, without email/name snapshots or financial details. Personal
+backup/restore does not grant roles or alter this history. Retention policy for
+operator-level database maintenance is deployment-specific.
+
+## Rollout and initial administrator
+
+Apply migration `20261205000000_admin_rbac` to an existing PostgreSQL installation:
+
+```powershell
+cd backend
+npx prisma migrate deploy
+npx prisma generate
+npm run build
+```
+
+Existing accounts migrate to USER/ACTIVE. No account is promoted by migration,
+startup, email allowlist or registration. This repository's oldest migration uses
+SQLite syntax; a fresh PostgreSQL deployment needs the baseline described in the
+README before later migrations can be deployed.
+
+Create an ordinary account and verify its email through the normal verification
+flow. A trusted database operator then runs this explicit command using the server
+environment/secret configuration:
+
+```powershell
+npm run admin:bootstrap -- --email verified@example.com
+```
+
+It promotes that existing ACTIVE, verified account only when there is no active
+verified SUPER_ADMIN. It records the bootstrap and revokes old sessions; sign in
+again afterwards. Once an active verified SUPER_ADMIN exists, subsequent role grants go
+through the protected API. The same explicit operator command can recover role
+administration when no ACTIVE, verified SUPER_ADMIN remains. Do not execute it automatically during
+deployments, and do not put passwords or tokens in command arguments.
+
+## Validation
+
+Run `npm test -- --runInBand`, `npm run build`, and
+`npm run test:admin:integration` in `backend`. The integration test uses
+`ADMIN_TEST_DATABASE_URL` (or `DATABASE_URL`) on local PostgreSQL with permission to
+create/drop a uniquely named temporary database. It applies the actual RBAC
+migration over a pre-feature baseline. It exercises every protected route, role
+claims, profile/registration injection, response privacy, bootstrap, session
+revocation, suspensions, system category hierarchy, rate writes, audit rollback,
+simultaneous SUPER_ADMIN demotions, and audit retention after account deletion.
+The application database is untouched.
+
+Frontend validation: `flutter analyze --no-pub --no-fatal-infos` and `flutter test
+--no-pub` in `frontend_app`. Portal tests cover server gating, target-role rules,
+write validation, uncertain outcomes, access loss with open dialogs, filters,
+localization and responsive navigation. The optional `ADMIN_PREVIEW=true`
+test define renders fixture-only desktop/mobile screenshots on Windows for visual
+review; it does not connect to a real administrative account.
+Account coverage includes verification filters, sort orders, profile validation and
+permissions, atomic rollback, stale status/profile writes, account-history pagination
+on small screens, and suspension/reactivation without restoring old credentials.

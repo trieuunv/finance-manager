@@ -21,7 +21,9 @@
     "test:security:integration": "node test/security.integration.mjs",
     "test:groups:integration": "node test/groups.integration.mjs",
     "test:onboarding:integration": "node test/onboarding.integration.mjs",
-    "test:search:integration": "node test/search.integration.mjs"
+    "test:search:integration": "node test/search.integration.mjs",
+    "test:admin:integration": "node test/admin.integration.mjs",
+    "admin:bootstrap": "node scripts/bootstrap-admin.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

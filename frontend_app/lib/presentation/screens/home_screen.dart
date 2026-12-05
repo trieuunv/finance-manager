@@ -20,6 +20,7 @@ import '../../core/notifications/notification_coordinator.dart';
 import '../../data/services/notification_api_service.dart';
 import 'notifications_screen.dart';
 import 'categories_screen.dart';
+import 'admin_portal_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final UserModel user;
@@ -155,6 +156,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 tooltip: context.tr('Tùy chọn'),
                 onSelected: (action) async {
                   switch (action) {
+                    case 'admin':
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AdminPortalScreen(),
+                        ),
+                      );
                     case 'notifications':
                       await Navigator.push(
                         context,
@@ -186,6 +194,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
                 },
                 itemBuilder: (_) => [
+                  if (_user.canOpenAdmin)
+                    PopupMenuItem(
+                      value: 'admin',
+                      child: Text(context.tr('Cổng quản trị')),
+                    ),
                   PopupMenuItem(
                     value: 'profile',
                     child: Text(context.tr('Hồ sơ cá nhân')),

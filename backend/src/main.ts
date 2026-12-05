@@ -16,7 +16,7 @@ async function bootstrap() {
     .filter(Boolean);
   app.enableCors({ origin: origins, credentials: true });
   app.use(
-    '/api/v1/auth',
+    ['/api/v1/auth', '/api/v1/admin'],
     (_req: Request, res: Response, next: NextFunction) => {
       res.setHeader('Cache-Control', 'no-store');
       next();
