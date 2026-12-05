@@ -6,6 +6,7 @@ class CategoryModel {
   final String color;
   final String type; // EXPENSE, INCOME
   final String? parentId;
+  final String? parentName;
   final bool isDefault;
   final bool isArchived;
   final List<CategoryModel> subCategories;
@@ -18,6 +19,7 @@ class CategoryModel {
     required this.color,
     required this.type,
     this.parentId,
+    this.parentName,
     required this.isDefault,
     this.isArchived = false,
     this.subCategories = const [],
@@ -37,6 +39,7 @@ class CategoryModel {
       color: json['color'] ?? '#38BDF8',
       type: json['type'] ?? 'EXPENSE',
       parentId: json['parentId'],
+      parentName: (json['parent'] as Map<String, dynamic>?)?['name'] as String?,
       isDefault: json['isDefault'] ?? false,
       isArchived: json['isArchived'] ?? false,
       subCategories: subsList,

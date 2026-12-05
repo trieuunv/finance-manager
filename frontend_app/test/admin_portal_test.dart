@@ -1,0 +1,842 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:frontend_app/core/network/api_client.dart';
+import 'package:frontend_app/core/services/app_preferences.dart';
+import 'package:frontend_app/core/services/amount_privacy.dart';
+import 'package:frontend_app/core/services/storage_service.dart';
+import 'package:frontend_app/core/theme/app_theme.dart';
+import 'package:frontend_app/data/models/user_model.dart';
+import 'package:frontend_app/presentation/screens/admin_portal_screen.dart';
+import 'package:frontend_app/presentation/screens/home_screen.dart';
+import 'package:frontend_app/presentation/admin/admin_rates.dart';
+import 'package:frontend_app/presentation/admin/admin_widgets.dart';
+import 'package:frontend_app/data/services/admin_api_service.dart';
+
+const _previewEnabled = bool.fromEnvironment('ADMIN_PREVIEW');
+const _permissions = [
+  'overview:read',
+  'users:read',
+  'users:manage',
+  'categories:read',
+  'categories:manage',
+  'rates:manage',
+  'audit:read',
+];
+
+http.Response response(Object value, [int status = 200]) => http.Response(
+  jsonEncode(value),
+  status,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+class PortalFixture {
+  String role = 'SUPER_ADMIN';
+  bool allowed = true, uncertain = false, unavailable = false;
+  Completer<http.Response>? pendingUsers;
+  final calls = <http.Request>[];
+  final writes = <Map<String, dynamic>>[];
+  final users = <Map<String, dynamic>>[
+    for (final row in [
+      ('self', 'Operator fixture', 'SUPER_ADMIN'),
+      ('member', 'Member fixture', 'USER'),
+      ('other', 'Other admin fixture', 'ADMIN'),
+    ])
+      {
+        'id': row.$1,
+        'fullName': row.$2,
+        'email': '${row.$1}@example.invalid',
+        'role': row.$3,
+        'status': 'ACTIVE',
+        'emailVerified': true,
+        'twoFactorEnabled': row.$1 == 'self',
+        'createdAt': '2026-12-01T08:00:00Z',
+      },
+  ];
+  final categories = <Map<String, dynamic>>[
+    {
+      'id': 'root',
+      'userId': null,
+      'name': 'Food template',
+      'icon': 'restaurant',
+      'color': '#0369A1',
+      'type': 'EXPENSE',
+      'parentId': null,
+      'isArchived': false,
+    },
+    {
+      'id': 'child',
+      'userId': null,
+      'name': 'Coffee template',
+      'icon': 'category',
+      'color': '#16A34A',
+      'type': 'EXPENSE',
+      'parentId': 'root',
+      'parent': {'id': 'root', 'name': 'Food template'},
+      'isArchived': false,
+    },
+  ];
+  final events = <Map<String, dynamic>>[
+    {
+      'id': 'e1',
+      'actorId': 'self',
+      'actorRole': 'SUPER_ADMIN',
+      'targetType': 'USER',
+      'targetId': 'member',
+      'action': 'USER_ROLE_CHANGED',
+      'reason': 'Approved access review',
+      'before': {'role': 'USER'},
+      'after': {'role': 'ADMIN'},
+      'createdAt': '2026-12-05T08:30:00Z',
+    },
+  ];
+  Map<String, dynamic> page(
+    List<Map<String, dynamic>> records,
+    http.Request request,
+  ) {
+    final page = int.parse(request.url.queryParameters['page'] ?? '1');
+    final limit = int.parse(request.url.queryParameters['limit'] ?? '20');
+    return {
+      'success': true,
+      'data': records.skip((page - 1) * limit).take(limit).toList(),
+      'meta': {
+        'page': page,
+        'limit': limit,
+        'total': records.length,
+        'totalPages': (records.length / limit).ceil(),
+      },
+    };
+  }
+
+  Future<http.Response> handle(http.Request request) async {
+    calls.add(request);
+    final path = request.url.path.replaceFirst('/api/v1/', ''),
+        query = request.url.queryParameters;
+    if (path == 'admin/me') {
+      return allowed
+          ? response({
+              'data': {
+                'id': 'self',
+                'role': role,
+                'permissions': [
+                  ..._permissions,
+                  if (role == 'SUPER_ADMIN') 'roles:manage',
+                ],
+              },
+            })
+          : response({
+              'message': 'Không có quyền thực hiện thao tác quản trị này',
+            }, 403);
+    }
+    if (path.startsWith('admin/') && !allowed) {
+      return response({
+        'message': 'Không có quyền thực hiện thao tác quản trị này',
+      }, 403);
+    }
+    if (path == 'admin/overview') {
+      return unavailable
+          ? response({'message': 'Unavailable'}, 503)
+          : response({
+              'data': {
+                'users': 1284,
+                'activeUsers': 1240,
+                'suspendedUsers': 44,
+                'admins': 3,
+                'wallets': 2548,
+                'transactions': 18640,
+                'systemCategories': 24,
+              },
+            });
+    }
+    if (path == 'admin/operations') {
+      final days = int.parse(query['days'] ?? '7');
+      return response({
+        'data': {
+          'generatedAt': '2026-12-05T08:40:00Z',
+          'days': days,
+          'timeZone': 'UTC',
+          'summary': {
+            'validSessions': 328,
+            'newUsers': 52,
+            'adminActions': 18,
+            'unverifiedUsers': 16,
+            'mfaEnabledUsers': 620,
+            'recurringDue': 3,
+          },
+          'deliveries': {
+            'pending': 12,
+            'sending': 2,
+            'sent': 148,
+            'local': 64,
+            'skipped': 4,
+            'attention': 3,
+            'other': 0,
+          },
+          'series': [
+            for (var i = 0; i < days; i++)
+              {
+                'day': DateTime(
+                  2026,
+                  12,
+                  6 - days + i,
+                ).toIso8601String().substring(0, 10),
+                'newUsers': [4, 8, 6, 12, 7, 10, 5][i % 7],
+                'adminActions': [1, 3, 2, 4, 1, 5, 2][i % 7],
+              },
+          ],
+        },
+      });
+    }
+    if (path == 'admin/users' && request.method == 'GET') {
+      if (pendingUsers != null) return pendingUsers!.future;
+      final filtered = users
+          .where(
+            (item) =>
+                (query['role'] == null || item['role'] == query['role']) &&
+                (query['status'] == null ||
+                    item['status'] == query['status']) &&
+                '${item['fullName']} ${item['email']}'.toLowerCase().contains(
+                  (query['search'] ?? '').toLowerCase(),
+                ),
+          )
+          .toList();
+      return response(page(filtered, request));
+    }
+    if (path.startsWith('admin/users/')) {
+      final parts = path.split('/'),
+          item = users.firstWhere((row) => row['id'] == parts[2]);
+      if (request.method == 'GET') return response({'data': item});
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      writes.add({'path': path, ...body});
+      if (uncertain) throw http.ClientException('fixture offline');
+      if (body['role'] != null) item['role'] = body['role'];
+      if (body['status'] != null) item['status'] = body['status'];
+      return response({'success': true, 'data': item});
+    }
+    if (path == 'admin/categories' && request.method == 'GET') {
+      final filtered = categories
+          .where(
+            (row) =>
+                (query['type'] == null || row['type'] == query['type']) &&
+                (query['archived'] == null ||
+                    row['isArchived'].toString() == query['archived']) &&
+                (query['rootOnly'] != 'true' || row['parentId'] == null) &&
+                '${row['name']}'.toLowerCase().contains(
+                  (query['search'] ?? '').toLowerCase(),
+                ),
+          )
+          .toList();
+      return response(page(filtered, request));
+    }
+    if (path.startsWith('admin/categories')) {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      writes.add({'path': path, ...body});
+      if (uncertain) throw http.ClientException('fixture offline');
+      if (request.method == 'POST') {
+        categories.add({
+          'id': 'new',
+          'userId': null,
+          'parentId': null,
+          'isArchived': false,
+          ...body,
+        });
+      } else {
+        categories
+            .firstWhere((row) => row['id'] == path.split('/').last)
+            .addAll(body);
+      }
+      return response({
+        'success': true,
+        'data': categories.last,
+      }, request.method == 'POST' ? 201 : 200);
+    }
+    if (path == 'admin/audit-logs') {
+      return response(
+        page(
+          events
+              .where(
+                (row) =>
+                    (query['targetType'] == null ||
+                        row['targetType'] == query['targetType']) &&
+                    (query['targetId'] == null ||
+                        row['targetId'] == query['targetId']) &&
+                    (query['actorId'] == null ||
+                        row['actorId'] == query['actorId']),
+              )
+              .toList(),
+          request,
+        ),
+      );
+    }
+    if (path == 'exchange-rates') {
+      if (request.method == 'POST') {
+        writes.add({
+          'path': path,
+          ...jsonDecode(request.body) as Map<String, dynamic>,
+        });
+        return response({'success': true});
+      }
+      return response({
+        'data': [
+          {
+            'id': 'rate',
+            'fromCurrency': 'USD',
+            'toCurrency': 'VND',
+            'rate': 25000.123456,
+            'effectiveDate': '2026-12-05',
+          },
+        ],
+      });
+    }
+    if (path == 'reports/summary') {
+      return response({
+        'data': {
+          'totalIncome': 0,
+          'totalExpense': 0,
+          'netSavings': 0,
+          'categoryBreakdown': [],
+        },
+      });
+    }
+    return response({'data': [], 'netWorth': 0});
+  }
+}
+
+Widget app({
+  Widget child = const AdminPortalScreen(),
+  double scale = 1,
+  String language = 'en',
+}) {
+  var theme = appTheme(Brightness.light);
+  if (_previewEnabled) {
+    theme = theme.copyWith(
+      textTheme: theme.textTheme.apply(fontFamily: 'AdminPreview'),
+    );
+  }
+  return MaterialApp(
+    theme: theme,
+    locale: Locale(language),
+    supportedLocales: const [Locale('vi'), Locale('en')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    builder: (context, widget) => RepaintBoundary(
+      key: const ValueKey('admin-preview'),
+      child: MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(scale)),
+        child: AmountPrivacyScope(child: widget!),
+      ),
+    ),
+    home: child,
+  );
+}
+
+Future<void> loaded(WidgetTester tester) async {
+  for (var i = 0; i < 20; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 10),
+  );
+}
+
+Future<void> section(WidgetTester tester, String label) async {
+  if (find.byType(DrawerButton).evaluate().isNotEmpty) {
+    await tester.tap(find.byType(DrawerButton).first);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(ListTile, label),
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byType(Drawer),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(find.widgetWithText(ListTile, label).hitTestable().first);
+  await loaded(tester);
+  expect(find.widgetWithText(AdminSectionTitle, label), findsOneWidget);
+}
+
+Future<void> screenshot(WidgetTester tester, String name) async {
+  if (!_previewEnabled) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('admin-preview')),
+  );
+  await tester.runAsync(() async {
+    final picture = await boundary.toImage(pixelRatio: 1);
+    final bytes = await picture.toByteData(format: ui.ImageByteFormat.png);
+    final file = File('${Directory.systemTemp.path}/finance-admin-$name.png');
+    await file.writeAsBytes(bytes!.buffer.asUint8List());
+    picture.dispose();
+    debugPrint('ADMIN_PREVIEW: ${file.path}');
+  });
+}
+
+void main() {
+  test(
+    'administrative responses are discarded when the signed-in session changes',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      await StorageService.saveSession('old-access', 'old-refresh');
+      final pending = Completer<http.Response>();
+      final started = Completer<void>();
+      ApiClient.shared = ApiClient(
+        inner: MockClient((request) {
+          started.complete();
+          return pending.future;
+        }),
+      );
+      final read = AdminApiService.request('admin/overview');
+      await started.future;
+      await StorageService.clearAuthData();
+      await StorageService.saveSession('new-access', 'new-refresh');
+      pending.complete(
+        response({
+          'data': {'users': 1},
+        }),
+      );
+      await expectLater(
+        read,
+        throwsA(
+          isA<AdminApiException>().having(
+            (error) => error.status,
+            'status',
+            401,
+          ),
+        ),
+      );
+    },
+  );
+  late PortalFixture fixture;
+  setUpAll(() async {
+    if (_previewEnabled) {
+      await (FontLoader('AdminPreview')..addFont(
+            Future.value(
+              ByteData.sublistView(
+                File('C:/Windows/Fonts/arial.ttf').readAsBytesSync(),
+              ),
+            ),
+          ))
+          .load();
+      await (FontLoader('MaterialIcons')..addFont(
+            Future.value(
+              ByteData.sublistView(
+                File(
+                  'C:/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+                ).readAsBytesSync(),
+              ),
+            ),
+          ))
+          .load();
+    }
+  });
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    await StorageService.saveSession('fixture-access', 'fixture-refresh');
+    await AppPreferences.shared.load();
+    await AppPreferences.shared.setLanguage('en');
+    AmountPrivacy.hidden.value = false;
+    ApiClient.onSessionExpired = null;
+    fixture = PortalFixture();
+    ApiClient.shared = ApiClient(inner: MockClient(fixture.handle));
+  });
+  tearDown(() {
+    ApiClient.shared.close();
+    AmountPrivacy.hidden.value = false;
+    ApiClient.onSessionExpired = null;
+  });
+
+  test(
+    'administrative navigation hints round trip while old profiles remain USER',
+    () {
+      expect(UserModel.fromJson({'id': 'old'}).canOpenAdmin, false);
+      final user = UserModel(
+        id: 'self',
+        email: 'self@example.invalid',
+        fullName: 'Operator',
+        baseCurrency: 'VND',
+        role: 'ADMIN',
+        emailVerified: true,
+      );
+      expect(UserModel.fromJson(user.toJson()).canOpenAdmin, true);
+      expect(
+        UserModel.fromJson({...user.toJson(), 'status': 'SUSPENDED'})
+            .canOpenAdmin,
+        false,
+      );
+    },
+  );
+  testWidgets(
+    'server gate blocks cached administrator hints before fetching dashboard data',
+    (tester) async {
+      fixture.allowed = false;
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      expect(
+        find.text('You do not have access to the management portal'),
+        findsOneWidget,
+      );
+      expect(
+        fixture.calls.any((request) => request.url.path.endsWith('/overview')),
+        false,
+      );
+      expect(find.byType(ListTile), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'Home exposes the portal only for verified administrative profiles',
+    (tester) async {
+      UserModel profile(String role) => UserModel(
+        id: 'self',
+        email: 'self@example.invalid',
+        fullName: 'Operator',
+        baseCurrency: 'VND',
+        emailVerified: true,
+        role: role,
+      );
+      await tester.pumpWidget(app(child: HomeScreen(user: profile('USER'))));
+      await loaded(tester);
+      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Management portal'), findsNothing);
+      Navigator.of(tester.element(find.text('Profile'))).pop();
+      await loaded(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        app(child: HomeScreen(user: profile('SUPER_ADMIN'))),
+      );
+      await loaded(tester);
+      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Management portal'));
+      await loaded(tester);
+      expect(find.text('Total accounts'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  for (final width in [1400.0, 320.0]) {
+    testWidgets('dashboard and all management sections fit width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, width < 600 ? 780 : 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app(scale: width < 600 ? 1.8 : 1));
+      await loaded(tester);
+      expect(find.text('Total accounts'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await screenshot(tester, width < 600 ? 'mobile' : 'desktop');
+      for (final name in [
+        'Accounts',
+        'System categories',
+        'Exchange rates',
+        'Admin audit log',
+      ]) {
+        await section(tester, name);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+  testWidgets(
+    'SUPER_ADMIN changes roles with a reason and preserves account filters across navigation',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Accounts');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search name or email'),
+        'Member',
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await loaded(tester);
+      await tester.tap(find.byTooltip('Actions for Member fixture'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Change role'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(fixture.writes, isEmpty);
+      await tester.tap(find.text('USER').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ADMIN').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Approved operator access',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(fixture.writes.single, containsPair('role', 'ADMIN'));
+      expect(
+        fixture.writes.single,
+        containsPair('reason', 'Approved operator access'),
+      );
+      await section(tester, 'Operations overview');
+      await section(tester, 'Accounts');
+      expect(find.text('Member'), findsOneWidget);
+      expect(
+        fixture.calls
+            .where((request) => request.url.path.endsWith('/admin/users'))
+            .last
+            .url
+            .queryParameters['search'],
+        'Member',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'ADMIN actions respect target roles and unknown outcomes cannot be resent',
+    (tester) async {
+      fixture.role = 'ADMIN';
+      fixture.users[0]['role'] = 'ADMIN';
+      fixture.uncertain = true;
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Accounts');
+      await tester.tap(find.byTooltip('Actions for Other admin fixture'));
+      await tester.pumpAndSettle();
+      expect(find.text('Suspend account'), findsNothing);
+      expect(find.text('Change role'), findsNothing);
+      await tester.tap(find.text('Account details'));
+      await loaded(tester);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Actions for Member fixture'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Suspend account'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Account review',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(find.text('Check the result'), findsOneWidget);
+      expect(fixture.writes.length, 1);
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.widgetWithText(TextFormField, 'Reason for change'),
+            )
+            .enabled,
+        false,
+      );
+      await tester.tap(find.text('Check the result'));
+      await loaded(tester);
+      expect(fixture.writes.length, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'revocation clears cached records and closes open forms on resume',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Accounts');
+      await tester.tap(find.byTooltip('Actions for Member fixture'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Suspend account'));
+      await tester.pumpAndSettle();
+      fixture.allowed = false;
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await loaded(tester);
+      expect(find.text('Member fixture'), findsNothing);
+      expect(find.byType(TextFormField), findsNothing);
+      expect(
+        find.text('You do not have access to the management portal'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'system categories, rates and audit views use validated API payloads',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'System categories');
+      expect(find.text('Parent category: Food template'), findsOneWidget);
+      await tester.tap(find.text('Create root category'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Category name'),
+        'Travel template',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Approved taxonomy',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(fixture.writes.last, containsPair('name', 'Travel template'));
+      await section(tester, 'Exchange rates');
+      await tester.tap(find.text('Set exchange rate'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Exchange rates'),
+        '0.123456',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(fixture.writes.last, containsPair('rate', .123456));
+      await section(tester, 'Admin audit log');
+      await tester.tap(find.text('Account role changed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reason: Approved access review'), findsOneWidget);
+      expect(find.text('Before'), findsOneWidget);
+      expect(find.text('After'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'a late account response cannot restore data after access is lost',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      final pending = Completer<http.Response>();
+      fixture.pendingUsers = pending;
+      await tester.tap(find.widgetWithText(ListTile, 'Accounts'));
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(
+        fixture.calls.any(
+          (request) => request.url.path.endsWith('/admin/users'),
+        ),
+        true,
+      );
+      fixture.allowed = false;
+      await tester.tap(find.byTooltip('Refresh'));
+      await loaded(tester);
+      pending.complete(
+        response({
+          'data': fixture.users,
+          'meta': {'page': 1, 'limit': 20, 'total': 3, 'totalPages': 1},
+        }),
+      );
+      await loaded(tester);
+      expect(find.text('Member fixture'), findsNothing);
+      expect(
+        find.text('You do not have access to the management portal'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'period selection, outage retry, auto refresh and localized rate parsing',
+    (tester) async {
+      fixture.unavailable = true;
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      expect(find.text('Retry'), findsOneWidget);
+      fixture.unavailable = false;
+      await tester.tap(find.text('Retry'));
+      await loaded(tester);
+      await tester.tap(find.text('Last 7 days'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Last 30 days').last);
+      await loaded(tester);
+      expect(
+        fixture.calls
+            .where((request) => request.url.path.endsWith('/operations'))
+            .last
+            .url
+            .queryParameters['days'],
+        '30',
+      );
+      final reads = fixture.calls.length;
+      await tester.pump(const Duration(minutes: 1));
+      await loaded(tester);
+      expect(fixture.calls.length, greaterThan(reads));
+      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(
+          CheckedPopupMenuItem<String>,
+          'Refresh every minute',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final pausedReads = fixture.calls.length;
+      await tester.pump(const Duration(minutes: 1));
+      await loaded(tester);
+      expect(fixture.calls.length, pausedReads);
+      late BuildContext localeContext;
+      await tester.pumpWidget(
+        app(
+          language: 'vi',
+          child: Builder(
+            builder: (context) {
+              localeContext = context;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(parseAdminRate(localeContext, '25.000,123456'), 25000.123456);
+      expect(parseAdminRate(localeContext, '0,000001'), .000001);
+      expect(parseAdminRate(localeContext, '1,1234567'), null);
+      expect(parseAdminRate(localeContext, '-1'), null);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}
