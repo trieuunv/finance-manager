@@ -27,6 +27,7 @@ import {
   CreateSystemCategoryDto,
   UpdateSystemCategoryDto,
   UsersQueryDto,
+  UpdateAdminUserDto,
   OperationsQueryDto,
   SystemCategoriesQueryDto,
 } from './dto/admin.dto';
@@ -80,6 +81,16 @@ export class AdminController {
     @Body() dto: ChangeRoleDto,
   ) {
     return this.admin.changeRole(actor, id, dto);
+  }
+
+  @Patch('users/:id')
+  @AdminEndpoint(Permission.UsersManage)
+  updateUser(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateAdminUserDto,
+  ) {
+    return this.admin.updateUser(actor, id, dto);
   }
 
   @Patch('users/:id/status')

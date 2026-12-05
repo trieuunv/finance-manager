@@ -24,6 +24,7 @@ import {
   UpdateSystemCategoryDto,
   UsersQueryDto,
   SystemCategoriesQueryDto,
+  UpdateAdminUserDto,
 } from './dto/admin.dto';
 
 export const adminUserSelect = {
@@ -94,21 +95,35 @@ export class AdminService {
     const where: Prisma.UserWhereInput = {
       role: query.role,
       status: query.status,
+      ...(query.verified !== undefined
+        ? { emailVerified: query.verified === 'true' }
+        : {}),
       ...(query.search
         ? {
             OR: [
+              { id: query.search },
               { email: { contains: query.search, mode: 'insensitive' } },
               { fullName: { contains: query.search, mode: 'insensitive' } },
             ],
           }
         : {}),
     };
+    const orderBy: Prisma.UserOrderByWithRelationInput[] =
+      query.sort === 'name_asc' || query.sort === 'name_desc'
+        ? [
+            { fullName: query.sort === 'name_asc' ? 'asc' : 'desc' },
+            { id: 'asc' },
+          ]
+        : [
+            { createdAt: query.sort === 'oldest' ? 'asc' : 'desc' },
+            { id: query.sort === 'oldest' ? 'asc' : 'desc' },
+          ];
     const [data, total] = await this.prisma.$transaction(
       [
         this.prisma.user.findMany({
           where,
           select: adminUserSelect,
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          orderBy,
           skip: (query.page - 1) * query.limit,
           take: query.limit,
         }),
@@ -249,7 +264,7 @@ export class AdminService {
   ) {
     if (actor.id === id)
       throw new ForbiddenException(
-        'Không được tự thay đổi quyền, trạng thái hoặc phiên quản trị',
+        'Dùng phần hồ sơ và bảo mật để quản lý tài khoản của chính bạn',
       );
     const user = await tx.user.findUnique({
       where: { id },
@@ -332,10 +347,27 @@ export class AdminService {
       Permission.UsersManage,
       async (tx) => {
         const before = await this.target(tx, actor, id);
+        this.checkAccountVersion(before, dto.expectedUpdatedAt);
+        if (
+          dto.expectedStatus !== undefined &&
+          before.status !== dto.expectedStatus
+        ) {
+          throw new ConflictException(
+            'Tài khoản đã thay đổi. Tải lại dữ liệu trước khi tiếp tục.',
+          );
+        }
         if (before.status !== dto.status) {
           if (dto.status === UserStatus.SUSPENDED)
             await this.preserveSuperAdmin(tx, before);
-          await tx.user.update({ where: { id }, data: { status: dto.status } });
+          const updated = await tx.user.updateMany({
+            where: { id, updatedAt: before.updatedAt },
+            data: { status: dto.status },
+          });
+          if (updated.count !== 1) {
+            throw new ConflictException(
+              'Tài khoản đã thay đổi. Tải lại dữ liệu trước khi tiếp tục.',
+            );
+          }
           await invalidateUserSessions(tx, id);
           await auditAdmin(
             tx,
@@ -376,6 +408,59 @@ export class AdminService {
           dto.reason,
         );
         return { success: true };
+      },
+    );
+  }
+
+  private checkAccountVersion(user: { updatedAt: Date }, expected?: string) {
+    if (
+      expected !== undefined &&
+      user.updatedAt.getTime() !== new Date(expected).getTime()
+    ) {
+      throw new ConflictException(
+        'Tài khoản đã thay đổi. Tải lại dữ liệu trước khi tiếp tục.',
+      );
+    }
+  }
+
+  updateUser(actor: AuthUser, id: string, dto: UpdateAdminUserDto) {
+    return adminTransaction(
+      this.prisma,
+      actor,
+      Permission.UsersManage,
+      async (tx) => {
+        const before = await this.target(tx, actor, id);
+        this.checkAccountVersion(before, dto.expectedUpdatedAt);
+        if (before.fullName !== dto.fullName) {
+          // A conditional write also detects concurrent self-service profile edits.
+          const updated = await tx.user.updateMany({
+            where: { id, updatedAt: before.updatedAt },
+            data: { fullName: dto.fullName },
+          });
+          if (updated.count !== 1) {
+            throw new ConflictException(
+              'Tài khoản đã thay đổi. Tải lại dữ liệu trước khi tiếp tục.',
+            );
+          }
+          // Retain the changed field, not personal profile snapshots, in durable audit history.
+          await auditAdmin(
+            tx,
+            actor,
+            'USER_PROFILE_UPDATED',
+            'USER',
+            id,
+            dto.reason,
+            undefined,
+            { fields: ['fullName'] },
+          );
+        }
+        return {
+          success: true,
+          data: await tx.user.findUniqueOrThrow({
+            where: { id },
+            select: adminUserSelect,
+          }),
+        };
       },
     );
   }

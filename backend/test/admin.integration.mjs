@@ -191,6 +191,11 @@ try {
     ['admin/operations'],
     ['admin/users'],
     [`admin/users/${ordinary.user.id}`],
+    [
+      `admin/users/${ordinary.user.id}`,
+      { fullName: 'Denied edit', reason: 'Denied probe' },
+      'PATCH',
+    ],
     ['admin/audit-logs'],
     ['admin/categories'],
     [
@@ -277,6 +282,8 @@ try {
     'limit=x',
     'role=OWNER',
     'status=DELETED',
+    'verified=1',
+    'sort=fullName',
     'password=x',
   ]) {
     assert.equal(
@@ -286,6 +293,23 @@ try {
     );
   }
   assert.equal((await call('admin/users/not-found', superAdmin)).status, 404);
+  assert.equal(
+    (await ok(`admin/users?search=${ordinary.user.id}`, superAdmin)).data[0].id,
+    ordinary.user.id,
+  );
+  for (const sort of ['name_asc', 'name_desc', 'newest', 'oldest']) {
+    const sorted = (await ok(`admin/users?sort=${sort}&limit=100`, superAdmin))
+      .data;
+    const key = sort.startsWith('name_') ? 'fullName' : 'createdAt';
+    const ascending = sort === 'name_asc' || sort === 'oldest';
+    for (let i = 1; i < sorted.length; i++) {
+      assert.ok(
+        ascending
+          ? sorted[i - 1][key] <= sorted[i][key]
+          : sorted[i - 1][key] >= sorted[i][key],
+      );
+    }
+  }
   const overview = (await ok('admin/overview', superAdmin)).data;
   assert.ok(
     Object.values(overview).every(
@@ -410,6 +434,15 @@ try {
     data: { emailVerified: false, role: 'ADMIN' },
   });
   assert.equal((await call('admin/me', unverified)).status, 403);
+  const unverifiedList = (await ok('admin/users?verified=false', superAdmin))
+    .data;
+  assert.ok(unverifiedList.some((user) => user.id === unverified.user.id));
+  assert.ok(unverifiedList.every((user) => !user.emailVerified));
+  assert.ok(
+    (await ok('admin/users?verified=true', superAdmin)).data.every(
+      (user) => user.emailVerified,
+    ),
+  );
   assert.equal(
     (
       await call(
@@ -467,6 +500,104 @@ try {
   assert.equal(disabledDevice.enabled, false);
   assert.equal(disabledDevice.token, null);
   let admin = await login(staff);
+  stage = 'account profile management and stale-write protection';
+  const accountPath = `admin/users/${ordinary.user.id}`;
+  const originalProfile = (await ok(accountPath, admin)).data;
+  for (const body of [
+    { fullName: ' ', reason: 'Invalid blank name' },
+    { fullName: 'x'.repeat(101), reason: 'Invalid long name' },
+    {
+      fullName: 'Changed',
+      reason: 'Email injection',
+      email: 'other@example.invalid',
+    },
+    { fullName: 'Changed', reason: 'Status injection', status: 'SUSPENDED' },
+    { fullName: 'Changed', reason: 'Null version', expectedUpdatedAt: null },
+  ])
+    assert.equal((await call(accountPath, admin, body, 'PATCH')).status, 400);
+  for (const target of [
+    admin.user.id,
+    superAdmin.user.id,
+    unverified.user.id,
+  ]) {
+    assert.equal(
+      (
+        await call(
+          `admin/users/${target}`,
+          admin,
+          { fullName: 'Denied', reason: 'Target protection' },
+          'PATCH',
+        )
+      ).status,
+      403,
+    );
+  }
+  const profile = (
+    await ok(
+      accountPath,
+      admin,
+      {
+        fullName: '  Reviewed member  ',
+        reason: 'Correct display name',
+        expectedUpdatedAt: originalProfile.updatedAt,
+      },
+      'PATCH',
+    )
+  ).data;
+  assert.equal(profile.fullName, 'Reviewed member');
+  assert.equal(profile.email, originalProfile.email);
+  assert.equal((await call('auth/me', ordinary)).status, 200);
+  const profileLog = await database.adminAuditLog.findFirst({
+    where: { action: 'USER_PROFILE_UPDATED', targetId: ordinary.user.id },
+  });
+  assert.deepEqual(profileLog.after, { fields: ['fullName'] });
+  assert.ok(!JSON.stringify(profileLog).includes('Reviewed member'));
+  const profileLogs = await database.adminAuditLog.count({
+    where: { action: 'USER_PROFILE_UPDATED', targetId: ordinary.user.id },
+  });
+  await ok(
+    accountPath,
+    admin,
+    {
+      fullName: profile.fullName,
+      reason: 'No-op edit',
+      expectedUpdatedAt: profile.updatedAt,
+    },
+    'PATCH',
+  );
+  assert.equal(
+    await database.adminAuditLog.count({
+      where: { action: 'USER_PROFILE_UPDATED', targetId: ordinary.user.id },
+    }),
+    profileLogs,
+  );
+  for (const [path, body] of [
+    [
+      accountPath,
+      { fullName: 'Stale edit', expectedUpdatedAt: originalProfile.updatedAt },
+    ],
+    [
+      `${accountPath}/status`,
+      { status: 'SUSPENDED', expectedUpdatedAt: originalProfile.updatedAt },
+    ],
+    [
+      `${accountPath}/status`,
+      { status: 'SUSPENDED', expectedStatus: 'SUSPENDED' },
+    ],
+  ])
+    assert.equal(
+      (
+        await call(
+          path,
+          admin,
+          { ...body, reason: 'Stale account view' },
+          'PATCH',
+        )
+      ).status,
+      409,
+    );
+  assert.equal((await call('auth/me', ordinary)).status, 200);
+  assert.equal((await ok(accountPath, admin)).data.status, 'ACTIVE');
   assert.equal(
     (await ok('admin/me', admin)).data.permissions.includes('roles:manage'),
     false,
@@ -531,13 +662,52 @@ try {
   );
 
   stage = 'suspension, refresh/MFA rejection, reactivation and forced logout';
+  const beforeSuspension = (await ok(accountPath, admin)).data;
   await ok(
     `admin/users/${ordinary.user.id}/status`,
     admin,
-    { status: 'SUSPENDED', reason: 'Account review' },
+    {
+      status: 'SUSPENDED',
+      expectedStatus: 'ACTIVE',
+      expectedUpdatedAt: beforeSuspension.updatedAt,
+      reason: 'Account review',
+    },
     'PATCH',
   );
   assert.equal((await call('wallets', ordinary)).status, 401);
+  const statusHistory = (
+    await ok(
+      `admin/audit-logs?targetType=USER&targetId=${ordinary.user.id}`,
+      admin,
+    )
+  ).data;
+  assert.ok(
+    statusHistory.some(
+      (event) =>
+        event.action === 'USER_STATUS_CHANGED' &&
+        event.reason === 'Account review' &&
+        event.after.status === 'SUSPENDED',
+    ),
+  );
+  const suspendedCount = await database.adminAuditLog.count({
+    where: { action: 'USER_STATUS_CHANGED', targetId: ordinary.user.id },
+  });
+  await ok(
+    `${accountPath}/status`,
+    admin,
+    {
+      status: 'SUSPENDED',
+      expectedStatus: 'SUSPENDED',
+      reason: 'No-op suspension',
+    },
+    'PATCH',
+  );
+  assert.equal(
+    await database.adminAuditLog.count({
+      where: { action: 'USER_STATUS_CHANGED', targetId: ordinary.user.id },
+    }),
+    suspendedCount,
+  );
   assert.equal(
     (await call('auth/refresh', null, { refreshToken: ordinary.refreshToken }))
       .status,
@@ -692,6 +862,23 @@ try {
   stage = 'atomic audit rollback, safe logs and privileged account deletion';
   await database.$executeRawUnsafe(
     `ALTER TABLE admin_audit_logs ADD CONSTRAINT admin_test_audit_failure CHECK (reason <> 'force rollback')`,
+  );
+  const beforeRollback = (await ok(`admin/users/${member.user.id}`, admin))
+    .data;
+  assert.equal(
+    (
+      await call(
+        `admin/users/${member.user.id}`,
+        admin,
+        { fullName: 'Rollback profile', reason: 'force rollback' },
+        'PATCH',
+      )
+    ).status,
+    500,
+  );
+  assert.equal(
+    (await ok(`admin/users/${member.user.id}`, admin)).data.fullName,
+    beforeRollback.fullName,
   );
   assert.equal(
     (

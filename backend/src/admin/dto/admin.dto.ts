@@ -6,6 +6,7 @@ import {
   IsHexColor,
   IsIn,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   Length,
@@ -44,6 +45,12 @@ export class UsersQueryDto extends PageDto {
   @IsOptional()
   @IsEnum(UserStatus)
   status?: UserStatus;
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  verified?: string;
+  @IsOptional()
+  @IsIn(['newest', 'oldest', 'name_asc', 'name_desc'])
+  sort: 'newest' | 'oldest' | 'name_asc' | 'name_desc' = 'newest';
 }
 export class OperationsQueryDto {
   @IsOptional()
@@ -93,6 +100,21 @@ export class ChangeRoleDto extends AdminReasonDto {
 export class ChangeStatusDto extends AdminReasonDto {
   @IsEnum(UserStatus)
   status: UserStatus;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsEnum(UserStatus)
+  expectedStatus?: UserStatus;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt?: string;
+}
+export class UpdateAdminUserDto extends AdminReasonDto {
+  @Transform(trim)
+  @IsString()
+  @Length(1, 100)
+  fullName: string;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt?: string;
 }
 export class CreateSystemCategoryDto extends AdminReasonDto {
   @Transform(trim)
