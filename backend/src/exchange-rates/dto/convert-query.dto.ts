@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsNumber, IsString, Length, Min } from 'class-validator';
+import { IsDateString, IsNumber, IsOptional, IsString, Length, Min } from 'class-validator';
 
 export class ConvertQueryDto {
   @Type(() => Number)
@@ -14,4 +14,8 @@ export class ConvertQueryDto {
   @IsString()
   @Length(3, 3)
   to: string;
+
+  @IsDateString()
+  @IsOptional()
+  date?: string;
 }

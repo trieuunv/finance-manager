@@ -20,4 +20,12 @@ describe('convertAmount', () => {
   it('returns null when no rate is known', () => {
     expect(convertAmount(1, 'EUR', 'VND', lookup({}))).toBeNull();
   });
+
+  it('uses VND as a pivot for currencies without a direct rate', () => {
+    expect(convertAmount(10, 'USD', 'EUR', lookup({ 'USD->VND': 25000, 'EUR->VND': 27000 }))).toBeCloseTo(10 * 25000 / 27000);
+  });
+
+  it('ignores zero and negative rates', () => {
+    expect(convertAmount(10, 'USD', 'VND', lookup({ 'USD->VND': 0, 'VND->USD': -1 }))).toBeNull();
+  });
 });
