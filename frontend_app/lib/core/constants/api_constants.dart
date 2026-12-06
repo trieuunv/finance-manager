@@ -28,6 +28,7 @@ class ApiConstants {
 
   // Endpoints Categories
   static String get categories => '$baseUrl/categories';
+  static String get exchangeRateConvert => '$baseUrl/exchange-rates/convert';
 
   // Endpoints Transactions
   static String get transactions => '$baseUrl/transactions';

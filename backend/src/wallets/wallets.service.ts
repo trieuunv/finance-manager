@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateWalletDto } from './dto/create-wallet.dto';
 import { UpdateWalletDto } from './dto/update-wallet.dto';
@@ -6,6 +6,7 @@ import { TransferWalletDto } from './dto/transfer-wallet.dto';
 import { WalletType, TransactionType } from '@prisma/client';
 import { serializeWallet } from '../common/utils/serialize';
 import { convertAmount, ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
+import { roundCurrency } from '../common/utils/currencies';
 
 @Injectable()
 export class WalletsService {
@@ -44,10 +45,13 @@ export class WalletsService {
       }
     }
 
+    const roundedNetWorth = roundCurrency(netWorth, baseCurrency);
     return {
       success: true,
       data: serialized,
-      netWorth,
+      netWorth: missingRates.length ? null : roundedNetWorth,
+      partialNetWorth: roundedNetWorth,
+      isComplete: missingRates.length === 0,
       baseCurrency,
       missingRates,
     };
@@ -87,14 +91,38 @@ export class WalletsService {
   }
 
   async update(userId: string, id: string, dto: UpdateWalletDto) {
-    await this.findOne(userId, id);
+    const wallet = await this.prisma.wallet.findFirst({ where: { id, userId } });
+    if (!wallet) throw new NotFoundException('Ví không tồn tại hoặc không thuộc về người dùng');
+
+    let balance = dto.balance;
+    if (dto.currency && dto.currency !== wallet.currency) {
+      const historyCount = await this.prisma.transaction.count({
+        where: { userId, OR: [{ walletId: id }, { destinationWalletId: id }] },
+      });
+      if (historyCount > 0) {
+        throw new BadRequestException(
+          'Không thể đổi tiền tệ của ví đã có giao dịch; hãy tạo ví mới để giữ nguyên lịch sử',
+        );
+      }
+      if (balance === undefined) {
+        const quote = await this.exchangeRates.quote(
+          Number(wallet.balance),
+          wallet.currency,
+          dto.currency,
+        );
+        if (!quote) {
+          throw new BadRequestException(`Chưa có tỷ giá ${wallet.currency} -> ${dto.currency}`);
+        }
+        balance = quote.result;
+      }
+    }
 
     const updated = await this.prisma.wallet.update({
       where: { id },
       data: {
         name: dto.name,
         type: dto.type ? (dto.type as WalletType) : undefined,
-        balance: dto.balance !== undefined ? dto.balance : undefined,
+        balance,
         currency: dto.currency,
         isExcludedFromTotal: dto.isExcludedFromTotal,
       },
@@ -123,6 +151,12 @@ export class WalletsService {
     if (!fromId || !toId) {
       throw new BadRequestException('Vui lòng chỉ định ví nguồn và ví đích');
     }
+    if (!dto.requestId) throw new BadRequestException('Thiếu mã yêu cầu chuyển khoản');
+
+    const previous = await this.prisma.transaction.findUnique({
+      where: { transferRequestId: dto.requestId },
+    });
+    if (previous) return this.replayTransfer(userId, dto, fromId, toId, previous);
 
     if (fromId === toId) {
       throw new BadRequestException('Ví chuyển và ví nhận phải khác nhau');
@@ -139,51 +173,69 @@ export class WalletsService {
       throw new NotFoundException('Một trong các ví chuyển không hợp lệ');
     }
 
-    const totalDebit = dto.amount + (dto.transferFee || 0);
-
-    if (Number(fromWallet.balance) < totalDebit) {
-      throw new BadRequestException('Số dư trong ví không đủ để thực hiện chuyển khoản');
-    }
-
-    let creditAmount = dto.amount;
-    if (fromWallet.currency !== toWallet.currency) {
-      const converted = await this.exchangeRates.convert(
-        dto.amount,
-        fromWallet.currency,
-        toWallet.currency,
-      );
-      if (converted === null) {
-        throw new BadRequestException(
-          `Chưa có tỷ giá ${fromWallet.currency} -> ${toWallet.currency}`,
-        );
-      }
-      creditAmount = Math.round(converted * 100) / 100;
-    }
-
     const transferDate = dto.transferDate ? new Date(dto.transferDate) : new Date();
-
-    const [updatedFrom, updatedTo, transaction] = await this.prisma.$transaction([
-      this.prisma.wallet.update({
-        where: { id: fromWallet.id },
+    const sourceAmount = roundCurrency(dto.amount, fromWallet.currency);
+    const transferFee = roundCurrency(dto.transferFee || 0, fromWallet.currency);
+    const totalDebit = roundCurrency(sourceAmount + transferFee, fromWallet.currency);
+    const quote = await this.exchangeRates.quote(
+      sourceAmount,
+      fromWallet.currency,
+      toWallet.currency,
+      transferDate,
+    );
+    if (!quote) {
+      throw new BadRequestException(
+        `Chưa có tỷ giá ${fromWallet.currency} -> ${toWallet.currency}`,
+      );
+    }
+    const creditAmount = quote.result;
+    let result: any;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+      const debit = await tx.wallet.updateMany({
+        where: { id: fromWallet.id, userId, currency: fromWallet.currency, balance: { gte: totalDebit } },
         data: { balance: { decrement: totalDebit } },
-      }),
-      this.prisma.wallet.update({
-        where: { id: toWallet.id },
+      });
+      if (debit.count !== 1) {
+        throw new BadRequestException('Số dư trong ví không đủ để thực hiện chuyển khoản');
+      }
+      const credit = await tx.wallet.updateMany({
+        where: { id: toWallet.id, userId, currency: toWallet.currency },
         data: { balance: { increment: creditAmount } },
-      }),
-      this.prisma.transaction.create({
+      });
+      if (credit.count !== 1) throw new ConflictException('Tiền tệ của ví đích vừa thay đổi; hãy thử lại');
+      const transaction = await tx.transaction.create({
         data: {
           userId,
           walletId: fromWallet.id,
           destinationWalletId: toWallet.id,
           type: TransactionType.TRANSFER,
-          amount: dto.amount,
+          amount: sourceAmount,
+          transferFee,
           destinationAmount: creditAmount,
+          exchangeRate: quote.rate,
+          exchangeRateEffectiveDate: quote.effectiveDate,
+          transferRequestId: dto.requestId,
           transactionDate: transferDate,
           note: dto.note || `Chuyển từ ${fromWallet.name} sang ${toWallet.name}`,
         },
-      }),
-    ]);
+      });
+      const [updatedFrom, updatedTo] = await Promise.all([
+        tx.wallet.findUnique({ where: { id: fromWallet.id } }),
+        tx.wallet.findUnique({ where: { id: toWallet.id } }),
+      ]);
+        return { updatedFrom, updatedTo, transaction };
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        const replay = await this.prisma.transaction.findUnique({
+          where: { transferRequestId: dto.requestId },
+        });
+        if (replay) return this.replayTransfer(userId, dto, fromId, toId, replay);
+      }
+      throw error;
+    }
+    const { updatedFrom, updatedTo, transaction } = result;
 
     return {
       success: true,
@@ -192,6 +244,53 @@ export class WalletsService {
         transactionId: transaction.id,
         fromWalletNewBalance: Number(updatedFrom.balance),
         toWalletNewBalance: Number(updatedTo.balance),
+        sourceAmount,
+        transferFee,
+        destinationAmount: creditAmount,
+        exchangeRate: quote.rate,
+        exchangeRateEffectiveDate: quote.effectiveDate,
+        sourceCurrency: fromWallet.currency,
+        destinationCurrency: toWallet.currency,
+      },
+    };
+  }
+
+  private async replayTransfer(
+    userId: string,
+    dto: TransferWalletDto,
+    fromId: string,
+    toId: string,
+    previous: any,
+  ) {
+    const [from, to] = await Promise.all([
+      this.prisma.wallet.findFirst({ where: { id: fromId, userId } }),
+      this.prisma.wallet.findFirst({ where: { id: toId, userId } }),
+    ]);
+    if (!from || !to) throw new NotFoundException('Một trong các ví chuyển không hợp lệ');
+    const expectedNote = dto.note || `Chuyển từ ${from.name} sang ${to.name}`;
+    const sameRequest = previous.userId === userId &&
+      previous.walletId === fromId &&
+      previous.destinationWalletId === toId &&
+      Number(previous.amount) === roundCurrency(dto.amount, from.currency) &&
+      Number(previous.transferFee ?? 0) === roundCurrency(dto.transferFee || 0, from.currency) &&
+      (!dto.transferDate || new Date(previous.transactionDate).getTime() === new Date(dto.transferDate).getTime()) &&
+      previous.note === expectedNote;
+    if (!sameRequest) throw new ConflictException('Mã yêu cầu đã được dùng cho giao dịch khác');
+    return {
+      success: true,
+      message: 'Chuyển tiền giữa các ví thành công',
+      data: {
+        transactionId: previous.id,
+        fromWalletNewBalance: Number(from.balance),
+        toWalletNewBalance: Number(to.balance),
+        sourceAmount: Number(previous.amount),
+        transferFee: Number(previous.transferFee ?? 0),
+        destinationAmount: Number(previous.destinationAmount ?? previous.amount),
+        exchangeRate: previous.exchangeRate ? Number(previous.exchangeRate) : 1,
+        exchangeRateEffectiveDate: previous.exchangeRateEffectiveDate ?? previous.transactionDate,
+        sourceCurrency: from.currency,
+        destinationCurrency: to.currency,
+        replayed: true,
       },
     };
   }

@@ -7,6 +7,15 @@ export class UpdateTransactionDto {
 
   @IsString()
   @IsOptional()
+  destinationWalletId?: string;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  transferFee?: number;
+
+  @IsString()
+  @IsOptional()
   categoryId?: string;
 
   @IsNumber()

@@ -117,4 +117,34 @@ class TransactionApiService {
       throw Exception(resData['message'] ?? 'Không thể xóa giao dịch');
     }
   }
+
+  static Future<void> updateTransfer({
+    required String token,
+    required String id,
+    required String sourceWalletId,
+    required String destinationWalletId,
+    required double amount,
+    required double transferFee,
+    required DateTime transactionDate,
+    String? note,
+  }) async {
+    final response = await ApiClient.shared.patch(
+      Uri.parse('${ApiConstants.transactions}/$id'),
+      headers: ApiHeaders.auth(token),
+      body: jsonEncode({
+        'walletId': sourceWalletId,
+        'destinationWalletId': destinationWalletId,
+        'amount': amount,
+        'transferFee': transferFee,
+        'transactionDate': transactionDate.toIso8601String(),
+        'note': note,
+      }),
+    );
+    if (response.statusCode != 200) {
+      final data = jsonDecode(response.body);
+      throw Exception(
+        data['message'] ?? 'Không thể cập nhật giao dịch chuyển tiền',
+      );
+    }
+  }
 }

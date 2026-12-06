@@ -1,10 +1,45 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { TransactionType } from '@prisma/client';
+import { convertAmount, ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
+import { roundCurrency } from '../common/utils/currencies';
 
 @Injectable()
 export class ReportsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly exchangeRates: ExchangeRatesService,
+  ) {}
+
+  private async normalizeAmounts(transactions: any[], baseCurrency: string) {
+    const lookups = new Map<string, Awaited<ReturnType<ExchangeRatesService['loadLookup']>>>();
+    const missingRates = new Set<string>();
+    const amounts = new Map<string, number | null>();
+    for (const transaction of transactions) {
+      if (transaction.type !== TransactionType.INCOME && transaction.type !== TransactionType.EXPENSE) continue;
+      const from = transaction.wallet.currency;
+      const day = transaction.transactionDate.toISOString().slice(0, 10);
+      const key = `${day}:${from}:${baseCurrency}`;
+      if (!lookups.has(key)) {
+        lookups.set(
+          key,
+          await this.exchangeRates.loadLookup(
+            [from, baseCurrency],
+            transaction.transactionDate,
+          ),
+        );
+      }
+      const converted = convertAmount(
+        Number(transaction.amount),
+        from,
+        baseCurrency,
+        lookups.get(key)!,
+      );
+      amounts.set(transaction.id, converted);
+      if (converted === null) missingRates.add(`${from} → ${baseCurrency}`);
+    }
+    return { amounts, missingRates: [...missingRates] };
+  }
 
   async getSummary(userId: string, month?: number, year?: number) {
     const currentDate = new Date();
@@ -13,6 +48,11 @@ export class ReportsService {
 
     const startOfMonth = new Date(targetYear, targetMonth - 1, 1);
     const endOfMonth = new Date(targetYear, targetMonth, 0, 23, 59, 59, 999);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { baseCurrency: true },
+    });
+    const baseCurrency = user?.baseCurrency || 'VND';
 
     const transactions = await this.prisma.transaction.findMany({
       where: {
@@ -24,8 +64,10 @@ export class ReportsService {
       },
       include: {
         category: { include: { parent: true } },
+        wallet: { select: { currency: true } },
       },
     });
+    const normalized = await this.normalizeAmounts(transactions, baseCurrency);
 
     let totalIncome = 0;
     let totalExpense = 0;
@@ -40,7 +82,8 @@ export class ReportsService {
     } = {};
 
     for (const t of transactions) {
-      const amount = Number(t.amount);
+      const amount = normalized.amounts.get(t.id);
+      if (amount === null || amount === undefined) continue;
       if (t.type === TransactionType.INCOME) {
         totalIncome += amount;
       } else if (t.type === TransactionType.EXPENSE) {
@@ -79,10 +122,13 @@ export class ReportsService {
         period: `${targetMonth.toString().padStart(2, '0')}/${targetYear}`,
         month: targetMonth,
         year: targetYear,
-        totalIncome,
-        totalExpense,
-        netSavings,
-        categoryBreakdown,
+        currency: baseCurrency,
+        isComplete: normalized.missingRates.length === 0,
+        missingRates: normalized.missingRates,
+        totalIncome: normalized.missingRates.length ? null : roundCurrency(totalIncome, baseCurrency),
+        totalExpense: normalized.missingRates.length ? null : roundCurrency(totalExpense, baseCurrency),
+        netSavings: normalized.missingRates.length ? null : roundCurrency(netSavings, baseCurrency),
+        categoryBreakdown: normalized.missingRates.length ? [] : categoryBreakdown,
       },
     };
   }
@@ -94,6 +140,8 @@ export class ReportsService {
     walletIds?: string[] | string,
   ) {
     const where: any = { userId };
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { baseCurrency: true } });
+    const baseCurrency = user?.baseCurrency || 'VND';
 
     if (startDate || endDate) {
       where.transactionDate = {};
@@ -114,8 +162,9 @@ export class ReportsService {
 
     const transactions = await this.prisma.transaction.findMany({
       where,
-      include: { category: { include: { parent: true } } },
+      include: { category: { include: { parent: true } }, wallet: { select: { currency: true } } },
     });
+    const normalized = await this.normalizeAmounts(transactions, baseCurrency);
 
     let totalIncome = 0;
     let totalExpense = 0;
@@ -128,7 +177,8 @@ export class ReportsService {
     } = {};
 
     for (const t of transactions) {
-      const amount = Number(t.amount);
+      const amount = normalized.amounts.get(t.id);
+      if (amount === null || amount === undefined) continue;
       if (t.type === TransactionType.INCOME) {
         totalIncome += amount;
       } else if (t.type === TransactionType.EXPENSE) {
@@ -163,11 +213,14 @@ export class ReportsService {
     return {
       success: true,
       data: {
-        totalIncome,
-        totalExpense,
-        netSavings,
-        savingsRatePercentage,
-        categoriesBreakdown,
+        currency: baseCurrency,
+        isComplete: normalized.missingRates.length === 0,
+        missingRates: normalized.missingRates,
+        totalIncome: normalized.missingRates.length ? null : roundCurrency(totalIncome, baseCurrency),
+        totalExpense: normalized.missingRates.length ? null : roundCurrency(totalExpense, baseCurrency),
+        netSavings: normalized.missingRates.length ? null : roundCurrency(netSavings, baseCurrency),
+        savingsRatePercentage: normalized.missingRates.length ? null : savingsRatePercentage,
+        categoriesBreakdown: normalized.missingRates.length ? [] : categoriesBreakdown,
       },
     };
   }

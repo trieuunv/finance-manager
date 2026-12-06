@@ -133,6 +133,159 @@ class _TransactionsTabState extends State<TransactionsTab>
     }
   }
 
+  Future<void> _editTransfer(TransactionModel transaction) async {
+    if (_wallets.length < 2) return;
+    final amountController = TextEditingController(
+      text: transaction.amount.toString(),
+    );
+    final feeController = TextEditingController(
+      text: transaction.transferFee.toString(),
+    );
+    final noteController = TextEditingController(text: transaction.note ?? '');
+    final matchingSources = _wallets.where((w) => w.id == transaction.walletId);
+    final matchingDestinations = _wallets.where(
+      (w) => w.id == transaction.destinationWalletId,
+    );
+    WalletModel? source = matchingSources.isEmpty
+        ? null
+        : matchingSources.first;
+    WalletModel? destination = matchingDestinations.isEmpty
+        ? null
+        : matchingDestinations.first;
+    source ??= _wallets.first;
+    destination ??= _wallets.firstWhere((w) => w.id != source!.id);
+    final token = await StorageService.getToken();
+    if (token == null || !mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(context.tr('Sửa giao dịch chuyển tiền')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<WalletModel>(
+                  initialValue: source,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Ví nguồn'),
+                  ),
+                  items: _wallets
+                      .map(
+                        (w) => DropdownMenuItem(
+                          value: w,
+                          child: Text('${w.name} (${w.currency})'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setDialogState(() => source = value),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<WalletModel>(
+                  initialValue: destination,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: context.tr('Ví đích')),
+                  items: _wallets
+                      .where((w) => w.id != source?.id)
+                      .map(
+                        (w) => DropdownMenuItem(
+                          value: w,
+                          child: Text('${w.name} (${w.currency})'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) =>
+                      setDialogState(() => destination = value),
+                ),
+                TextField(
+                  controller: amountController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: context.tr('Số tiền'),
+                    suffixText: source?.currency,
+                  ),
+                ),
+                TextField(
+                  controller: feeController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: context.tr('Phí chuyển khoản'),
+                    suffixText: source?.currency,
+                  ),
+                ),
+                TextField(
+                  controller: noteController,
+                  decoration: InputDecoration(labelText: context.tr('Ghi chú')),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(context.tr('Hủy')),
+            ),
+            ElevatedButton(
+              onPressed: source == null || destination == null
+                  ? null
+                  : () async {
+                      final amount = context.parseAmount(
+                        amountController.text,
+                        currency: source?.currency,
+                      );
+                      final fee =
+                          context.parseAmount(
+                            feeController.text,
+                            currency: source?.currency,
+                          ) ??
+                          0;
+                      if (amount == null ||
+                          amount <= 0 ||
+                          fee < 0 ||
+                          source!.id == destination!.id) {
+                        return;
+                      }
+                      try {
+                        await TransactionApiService.updateTransfer(
+                          token: token,
+                          id: transaction.id,
+                          sourceWalletId: source!.id,
+                          destinationWalletId: destination!.id,
+                          amount: amount,
+                          transferFee: fee,
+                          transactionDate: transaction.transactionDate,
+                          note: noteController.text.trim(),
+                        );
+                        if (!mounted || !dialogContext.mounted) return;
+                        Navigator.pop(dialogContext);
+                        await _loadInitialData();
+                      } catch (error) {
+                        if (mounted && dialogContext.mounted) {
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                            SnackBar(
+                              content: Text(errorMessage(dialogContext, error)),
+                            ),
+                          );
+                        }
+                      }
+                    },
+              child: Text(context.tr('Lưu')),
+            ),
+          ],
+        ),
+      ),
+    );
+    amountController.dispose();
+    feeController.dispose();
+    noteController.dispose();
+  }
+
   @override
   void dispose() {
     _searchDebounce?.cancel();
@@ -321,6 +474,7 @@ class _TransactionsTabState extends State<TransactionsTab>
                                 fontSize: 14,
                               ),
                             ),
+                            onTap: isTransfer ? () => _editTransfer(tx) : null,
                           ),
                         ),
                       );

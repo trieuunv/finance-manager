@@ -204,6 +204,10 @@ model Transaction {
   destinationWalletId   String?
   amount                Decimal                @db.Decimal(15, 2)
   destinationAmount     Decimal?               @db.Decimal(15, 2) // Số tiền ví đích nhận (sau quy đổi tiền tệ)
+  transferFee           Decimal                @default(0) @db.Decimal(15, 2)
+  exchangeRate          Decimal?               @db.Decimal(24, 12)
+  exchangeRateEffectiveDate DateTime?
+  transferRequestId     String?                @unique
   type                  TransactionType
   transactionDate       DateTime
   note                  String?
@@ -255,6 +259,7 @@ model Budget {
   userId                String
   categoryId            String
   limitAmount           Decimal                @db.Decimal(15, 2)
+  currency              String                 @default("VND")
   spentAmount           Decimal                @default(0.0) @db.Decimal(15, 2)
   month                 Int                    // 1 - 12
   year                  Int                    // e.g., 2026

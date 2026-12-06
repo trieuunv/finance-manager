@@ -965,6 +965,42 @@ try {
     );
   }
 
+  stage =
+    'admin rate updates preserve dated direct, inverse and VND-pivot quotes';
+  await ok('admin/exchange-rates', admin, {
+    fromCurrency: 'USD',
+    toCurrency: 'VND',
+    rate: 100000,
+    effectiveDate: '2027-01-01',
+    reason: 'Future quote must not affect historical conversions',
+  });
+  const directQuote = await ok(
+    'exchange-rates/convert?amount=2&from=USD&to=VND&date=2026-12-05',
+    member,
+  );
+  assert.equal(directQuote.data.result, Math.round(2 * editedRate.rate));
+  assert.equal(directQuote.data.rate, editedRate.rate);
+  assert.equal(directQuote.data.effectiveDate.slice(0, 10), '2026-12-05');
+  const inverseQuote = await ok(
+    `exchange-rates/convert?amount=${editedRate.rate}&from=VND&to=USD&date=2026-12-05`,
+    member,
+  );
+  assert.equal(inverseQuote.data.result, 1);
+  const crossQuote = await ok(
+    'exchange-rates/convert?amount=10&from=USD&to=AUD&date=2026-12-05',
+    member,
+  );
+  assert.equal(
+    crossQuote.data.result,
+    Number(((10 * editedRate.rate) / 16204).toFixed(2)),
+  );
+  assert.equal(crossQuote.data.effectiveDate.slice(0, 10), '2025-07-24');
+  const unavailableQuote = await ok(
+    'exchange-rates/convert?amount=2&from=USD&to=VND&date=2026-12-04',
+    member,
+  );
+  assert.equal(unavailableQuote.data.result, null);
+
   const archivedParent = await database.category.findUnique({
     where: { id: parent.id },
   });

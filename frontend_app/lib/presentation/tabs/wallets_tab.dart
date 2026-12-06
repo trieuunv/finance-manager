@@ -29,7 +29,9 @@ class _WalletsTabState extends State<WalletsTab>
   Future<void> refreshFinance() => _loadWallets();
   bool _isLoading = true;
   List<WalletModel> _wallets = [];
-  double _netWorth = 0.0;
+  double? _netWorth = 0.0;
+  String _baseCurrency = 'VND';
+  List<String> _missingRates = const [];
 
   @override
   void initState() {
@@ -51,6 +53,8 @@ class _WalletsTabState extends State<WalletsTab>
       setState(() {
         _wallets = res.wallets;
         _netWorth = res.netWorth;
+        _baseCurrency = res.baseCurrency;
+        _missingRates = res.missingRates;
         _isLoading = false;
       });
     } catch (e) {
@@ -138,7 +142,7 @@ class _WalletsTabState extends State<WalletsTab>
                 decoration: InputDecoration(
                   labelText: context.tr('Số dư ban đầu'),
                   suffixText: currency,
-                  helperText: context.amountHint,
+                  helperText: context.amountHintForCurrency(currency),
                   labelStyle: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -187,7 +191,7 @@ class _WalletsTabState extends State<WalletsTab>
                 final name = nameCtrl.text.trim();
                 final balance = balanceCtrl.text.trim().isEmpty
                     ? 0.0
-                    : context.parseAmount(balanceCtrl.text);
+                    : context.parseAmount(balanceCtrl.text, currency: currency);
                 if (name.isEmpty || balance == null) return;
 
                 final token = await StorageService.getToken();
@@ -303,13 +307,27 @@ class _WalletsTabState extends State<WalletsTab>
                           ),
                           SizedBox(height: 6),
                           Text(
-                            context.money(_netWorth),
+                            _netWorth == null
+                                ? '— $_baseCurrency'
+                                : context.money(
+                                    _netWorth!,
+                                    currency: _baseCurrency,
+                                  ),
                             style: TextStyle(
                               fontSize: 26,
                               fontWeight: FontWeight.bold,
                               color: Theme.of(context).colorScheme.onSurface,
                             ),
                           ),
+                          if (_missingRates.isNotEmpty)
+                            Text(
+                              context.tr('Thiếu tỷ giá cho: {0}', [
+                                _missingRates.join(', '),
+                              ]),
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
                           SizedBox(height: 16),
                           AdaptiveRow(
                             children: [

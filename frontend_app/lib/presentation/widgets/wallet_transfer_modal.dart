@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import '../../core/localization/app_strings.dart';
 import '../../core/network/app_failure.dart';
 import '../../core/services/amount_privacy.dart';
+import '../../core/notifications/notification_coordinator.dart';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -28,12 +31,21 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
   WalletModel? _toWallet;
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _noteController = TextEditingController();
+  final TextEditingController _feeController = TextEditingController(text: '0');
   bool _isLoading = false;
+  bool _quoteLoading = false;
+  TransferQuote? _quote;
+  String? _quoteError;
+  Timer? _quoteTimer;
+  String _requestId = notificationUuid();
+  late final DateTime _transferDate = DateTime.now();
 
   @override
   void dispose() {
     _amountController.dispose();
     _noteController.dispose();
+    _feeController.dispose();
+    _quoteTimer?.cancel();
     super.dispose();
   }
 
@@ -46,10 +58,79 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
     } else if (widget.wallets.isNotEmpty) {
       _fromWallet = widget.wallets[0];
     }
+    _amountController.addListener(_scheduleQuote);
+  }
+
+  void _scheduleQuote() {
+    _requestId = notificationUuid();
+    _quoteTimer?.cancel();
+    final from = _fromWallet;
+    final to = _toWallet;
+    final amount = context.parseAmount(
+      _amountController.text,
+      currency: from?.currency,
+    );
+    if (from == null || to == null || amount == null || amount <= 0) {
+      setState(() {
+        _quote = null;
+        _quoteError = null;
+        _quoteLoading = false;
+      });
+      return;
+    }
+    setState(() {
+      _quote = null;
+      _quoteError = null;
+      _quoteLoading = true;
+    });
+    _quoteTimer = Timer(const Duration(milliseconds: 350), _loadQuote);
+  }
+
+  Future<void> _loadQuote() async {
+    final from = _fromWallet;
+    final to = _toWallet;
+    final amount = context.parseAmount(
+      _amountController.text,
+      currency: from?.currency,
+    );
+    if (from == null || to == null || amount == null) return;
+    try {
+      final token = await StorageService.getToken();
+      if (token == null) throw const AppFailure(FailureKind.authentication);
+      final quote = await WalletApiService.quoteTransfer(
+        token: token,
+        amount: amount,
+        fromCurrency: from.currency,
+        toCurrency: to.currency,
+        date: _transferDate,
+      );
+      if (mounted)
+        setState(() {
+          _quote = quote;
+          _quoteLoading = false;
+          _quoteError = null;
+        });
+    } catch (error) {
+      if (mounted)
+        setState(() {
+          _quote = null;
+          _quoteLoading = false;
+          _quoteError = errorMessage(context, error);
+        });
+    }
   }
 
   Future<void> _handleTransfer() async {
-    final amount = context.parseAmount(_amountController.text);
+    final amount = context.parseAmount(
+      _amountController.text,
+      currency: _fromWallet?.currency,
+    );
+    final fee =
+        context.parseAmount(
+          _feeController.text,
+          currency: _fromWallet?.currency,
+        ) ??
+        0;
 
     if (_fromWallet == null || _toWallet == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -81,7 +162,7 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
       return;
     }
 
-    if (_fromWallet!.balance < amount) {
+    if (_fromWallet!.balance < amount + fee) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(context.tr('Số dư trong ví nguồn không đủ')),
@@ -100,6 +181,9 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
         fromWalletId: _fromWallet!.id,
         toWalletId: _toWallet!.id,
         amount: amount,
+        transferFee: fee,
+        requestId: _requestId,
+        transferDate: _transferDate,
         note: _noteController.text.trim(),
       );
 
@@ -176,12 +260,15 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
                     (w) => DropdownMenuItem(
                       value: w,
                       child: Text(
-                        '${w.name} (${AmountPrivacy.format(NumberFormat('#,##0.##', context.formatLocale), w.balance)})',
+                        '${w.name} (${AmountPrivacy.format(NumberFormat('#,##0.##', context.formatLocale), w.balance)} ${w.currency})',
                       ),
                     ),
                   )
                   .toList(),
-              onChanged: (val) => setState(() => _fromWallet = val),
+              onChanged: (val) {
+                setState(() => _fromWallet = val);
+                _scheduleQuote();
+              },
             ),
             SizedBox(height: 12),
 
@@ -212,12 +299,15 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
                     (w) => DropdownMenuItem(
                       value: w,
                       child: Text(
-                        '${w.name} (${AmountPrivacy.format(NumberFormat('#,##0.##', context.formatLocale), w.balance)})',
+                        '${w.name} (${AmountPrivacy.format(NumberFormat('#,##0.##', context.formatLocale), w.balance)} ${w.currency})',
                       ),
                     ),
                   )
                   .toList(),
-              onChanged: (val) => setState(() => _toWallet = val),
+              onChanged: (val) {
+                setState(() => _toWallet = val);
+                _scheduleQuote();
+              },
             ),
             SizedBox(height: 12),
 
@@ -232,7 +322,9 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
               decoration: InputDecoration(
                 labelText: context.tr('Số tiền'),
                 suffixText: _fromWallet?.currency,
-                helperText: context.amountHint,
+                helperText: context.amountHintForCurrency(
+                  _fromWallet?.currency,
+                ),
                 labelStyle: TextStyle(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -246,9 +338,97 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
             ),
             SizedBox(height: 12),
 
+            TextField(
+              controller: _feeController,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
+              onChanged: (_) => _requestId = notificationUuid(),
+              decoration: InputDecoration(
+                labelText: context.tr('Phí chuyển khoản'),
+                suffixText: _fromWallet?.currency,
+                helperText: context.amountHintForCurrency(
+                  _fromWallet?.currency,
+                ),
+                filled: true,
+                fillColor: Theme.of(context).colorScheme.surface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: _quoteLoading
+                  ? const LinearProgressIndicator()
+                  : _quoteError != null
+                  ? Text(
+                      _quoteError!,
+                      style: const TextStyle(color: Colors.redAccent),
+                    )
+                  : _quote == null
+                  ? Text(context.tr('Nhập số tiền để xem tỷ giá chuyển đổi'))
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.tr('Tỷ giá: 1 {0} = {1} {2}', [
+                            _fromWallet!.currency,
+                            NumberFormat(
+                              '#,##0.########',
+                              context.formatLocale,
+                            ).format(_quote!.rate),
+                            _toWallet!.currency,
+                          ]),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          context.tr('Ngày áp dụng tỷ giá: {0}', [
+                            context.date(_quote!.effectiveDate),
+                          ]),
+                        ),
+                        Text(
+                          context.tr('Ví đích nhận: {0}', [
+                            context.money(
+                              _quote!.result,
+                              currency: _toWallet!.currency,
+                            ),
+                          ]),
+                        ),
+                        Text(
+                          context.tr('Tổng trừ ví nguồn: {0}', [
+                            context.money(
+                              (context.parseAmount(
+                                        _amountController.text,
+                                        currency: _fromWallet!.currency,
+                                      ) ??
+                                      0) +
+                                  (context.parseAmount(
+                                        _feeController.text,
+                                        currency: _fromWallet!.currency,
+                                      ) ??
+                                      0),
+                              currency: _fromWallet!.currency,
+                            ),
+                          ]),
+                        ),
+                      ],
+                    ),
+            ),
+            SizedBox(height: 12),
+
             // Note
             TextField(
               controller: _noteController,
+              onChanged: (_) => _requestId = notificationUuid(),
               style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
               decoration: InputDecoration(
                 labelText: context.tr('Ghi chú (Không bắt buộc)'),

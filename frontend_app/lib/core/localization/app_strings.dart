@@ -37,13 +37,26 @@ extension AppStrings on BuildContext {
     formatLocale == 'en_US' ? '1,234.56' : '1.234,56',
   ]);
 
+  int currencyFractionDigits(String? currency) =>
+      ['VND', 'JPY'].contains(currency?.toUpperCase()) ? 0 : 2;
+
+  String amountHintForCurrency(String? currency) {
+    if (currencyFractionDigits(currency) == 0) {
+      return tr('Nhập số nguyên theo tiền tệ {0}', [currency ?? '']);
+    }
+    return amountHint;
+  }
+
   /// Strict localized input: never turn a decimal amount into a thousandfold debit.
-  double? parseAmount(String text) {
+  double? parseAmount(String text, {String? currency}) {
     final value = text.trim();
     final english = formatLocale == 'en_US';
+    final fractionDigits = currencyFractionDigits(currency);
+    final decimalPart = fractionDigits == 0 ? '' : r'(\.\d{1,2})?';
+    final decimalPartLocalized = fractionDigits == 0 ? '' : r'(,\d{1,2})?';
     final pattern = english
-        ? RegExp(r'^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$')
-        : RegExp(r'^(\d+|\d{1,3}(\.\d{3})+)(,\d{1,2})?$');
+        ? RegExp(r'^(\d+|\d{1,3}(,\d{3})+)' + decimalPart + r'$')
+        : RegExp(r'^(\d+|\d{1,3}(\.\d{3})+)' + decimalPartLocalized + r'$');
     if (!pattern.hasMatch(value)) return null;
     final result = double.tryParse(
       english

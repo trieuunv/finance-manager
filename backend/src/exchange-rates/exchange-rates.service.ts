@@ -11,6 +11,7 @@ import {
   auditAdmin,
 } from '../common/security/admin-transaction';
 import { Permission } from '../common/security/permissions';
+import { roundCurrency } from '../common/utils/currencies';
 
 export interface RateLookup {
   /** Latest rate for each "from->to" pair on or before the requested date. */
@@ -26,9 +27,20 @@ export function convertAmount(
 ): number | null {
   if (from === to) return amount;
   const direct = rates.find(from, to);
-  if (direct) return amount * direct;
+  if (direct !== null && direct > 0) return amount * direct;
   const inverse = rates.find(to, from);
-  if (inverse) return amount / inverse;
+  if (inverse !== null && inverse > 0) return amount / inverse;
+  if (from !== 'VND' && to !== 'VND') {
+    const fromToVnd = rates.find(from, 'VND');
+    const vndToFrom = rates.find('VND', from);
+    const toToVnd = rates.find(to, 'VND');
+    const vndToTo = rates.find('VND', to);
+    const sourceRate = fromToVnd ?? (vndToFrom && vndToFrom > 0 ? 1 / vndToFrom : null);
+    const targetRate = toToVnd ?? (vndToTo && vndToTo > 0 ? 1 / vndToTo : null);
+    if (sourceRate !== null && targetRate !== null && targetRate > 0) {
+      return amount * sourceRate / targetRate;
+    }
+  }
   return null;
 }
 
@@ -124,7 +136,7 @@ export class ExchangeRatesService {
     currencies: string[],
     date: Date = new Date(),
   ): Promise<RateLookup> {
-    const list = [...new Set(currencies.map((c) => c.toUpperCase()))];
+    const list = [...new Set([...currencies, 'VND'].map((c) => c.toUpperCase()))];
     const rows = list.length
       ? await this.prisma.exchangeRate.findMany({
           where: {
@@ -146,7 +158,51 @@ export class ExchangeRatesService {
   }
 
   async convert(amount: number, from: string, to: string, date?: Date) {
-    const lookup = await this.loadLookup([from, to], date);
-    return convertAmount(amount, from.toUpperCase(), to.toUpperCase(), lookup);
+    const quote = await this.quote(amount, from, to, date);
+    return quote?.result ?? null;
+  }
+
+  async quote(amount: number, from: string, to: string, date = new Date()) {
+    const source = from.toUpperCase();
+    const target = to.toUpperCase();
+    if (source === target) {
+      return { result: roundCurrency(amount, target), rate: 1, effectiveDate: toDay(date) };
+    }
+
+    const currencies = [...new Set([source, target, 'VND'])];
+    const rows = await this.prisma.exchangeRate.findMany({
+      where: {
+        effectiveDate: { lte: date },
+        OR: [{ fromCurrency: { in: currencies } }, { toCurrency: { in: currencies } }],
+      },
+      orderBy: { effectiveDate: 'desc' },
+    });
+    const findRate = (a: string, b: string) => {
+      const direct = rows.find((row) => row.fromCurrency === a && row.toCurrency === b);
+      if (direct) return { rate: Number(direct.rate), date: direct.effectiveDate };
+      const inverse = rows.find((row) => row.fromCurrency === b && row.toCurrency === a);
+      return inverse && Number(inverse.rate) > 0
+        ? { rate: 1 / Number(inverse.rate), date: inverse.effectiveDate }
+        : null;
+    };
+
+    let conversion = findRate(source, target);
+    if (!conversion) {
+      const sourceToVnd = findRate(source, 'VND');
+      const targetToVnd = findRate(target, 'VND');
+      if (sourceToVnd && targetToVnd && targetToVnd.rate > 0) {
+        conversion = {
+          rate: sourceToVnd.rate / targetToVnd.rate,
+          date: sourceToVnd.date < targetToVnd.date ? sourceToVnd.date : targetToVnd.date,
+        };
+      }
+    }
+    if (!conversion || !Number.isFinite(conversion.rate) || conversion.rate <= 0) return null;
+
+    return {
+      result: roundCurrency(amount * conversion.rate, target),
+      rate: conversion.rate,
+      effectiveDate: conversion.date,
+    };
   }
 }

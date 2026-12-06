@@ -2,10 +2,15 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateBudgetDto } from './dto/create-budget.dto';
 import { TransactionType } from '@prisma/client';
+import { convertAmount, ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
+import { roundCurrency } from '../common/utils/currencies';
 
 @Injectable()
 export class BudgetsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly exchangeRates: ExchangeRatesService,
+  ) {}
 
   private async categoryTreeIds(categoryId: string): Promise<string[]> {
     const children = await this.prisma.category.findMany({
@@ -15,23 +20,58 @@ export class BudgetsService {
     return [categoryId, ...children.map((category) => category.id)];
   }
 
-  private serialize(b: any, spent: number) {
+  private serialize(b: any, spent: number, missingRates: string[] = []) {
     const limit = Number(b.limitAmount);
+    const complete = missingRates.length === 0;
     const percentage = limit > 0 ? Math.round((spent / limit) * 10000) / 100 : 0;
-    let status = 'OK';
-    if (percentage >= 100) status = 'DANGER';
-    else if (percentage >= 80) status = 'WARNING';
+    let status = complete ? 'OK' : 'INCOMPLETE';
+    if (complete && percentage >= 100) status = 'DANGER';
+    else if (complete && percentage >= 80) status = 'WARNING';
 
     return {
       ...b,
       amount: limit, // for backward compatibility with frontend
       limitAmount: limit,
-      spent,
-      spentAmount: spent,
-      remaining: Math.max(0, limit - spent),
-      percentage,
+      isComplete: complete,
+      missingRates,
+      spent: complete ? roundCurrency(spent, b.currency) : null,
+      spentAmount: complete ? roundCurrency(spent, b.currency) : null,
+      remaining: complete ? roundCurrency(Math.max(0, limit - spent), b.currency) : null,
+      percentage: complete ? percentage : null,
       status,
     };
+  }
+
+  private async calculateSpent(userId: string, budget: any, start: Date, end: Date) {
+    const transactions = await this.prisma.transaction.findMany({
+      where: {
+        userId,
+        categoryId: { in: await this.categoryTreeIds(budget.categoryId) },
+        type: TransactionType.EXPENSE,
+        transactionDate: { gte: start, lte: end },
+      },
+      include: { wallet: { select: { currency: true } } },
+    });
+    let spent = 0;
+    const missing = new Set<string>();
+    const lookups = new Map<string, Awaited<ReturnType<ExchangeRatesService['loadLookup']>>>();
+    for (const transaction of transactions) {
+      const from = transaction.wallet.currency;
+      const day = transaction.transactionDate.toISOString().slice(0, 10);
+      const key = `${day}:${from}:${budget.currency}`;
+      if (!lookups.has(key)) {
+        lookups.set(key, await this.exchangeRates.loadLookup([from, budget.currency], transaction.transactionDate));
+      }
+      const converted = convertAmount(
+        Number(transaction.amount),
+        from,
+        budget.currency,
+        lookups.get(key)!,
+      );
+      if (converted === null) missing.add(`${from} → ${budget.currency}`);
+      else spent += converted;
+    }
+    return { spent, missingRates: [...missing] };
   }
 
   async findAll(userId: string, month?: number, year?: number) {
@@ -56,21 +96,8 @@ export class BudgetsService {
 
     const enriched = await Promise.all(
       budgets.map(async (b) => {
-        const agg = await this.prisma.transaction.aggregate({
-          where: {
-            userId,
-            categoryId: { in: await this.categoryTreeIds(b.categoryId) },
-            type: TransactionType.EXPENSE,
-            transactionDate: {
-              gte: startOfMonth,
-              lte: endOfMonth,
-            },
-          },
-          _sum: { amount: true },
-        });
-
-        const spent = Number(agg._sum.amount || 0);
-        return this.serialize(b, spent);
+        const { spent, missingRates } = await this.calculateSpent(userId, b, startOfMonth, endOfMonth);
+        return this.serialize(b, spent, missingRates);
       }),
     );
 
@@ -105,6 +132,8 @@ export class BudgetsService {
         year: dto.year,
       },
     });
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { baseCurrency: true } });
+    const currency = existing?.currency ?? user?.baseCurrency ?? 'VND';
 
     let budget;
     if (existing) {
@@ -112,6 +141,7 @@ export class BudgetsService {
         where: { id: existing.id },
         data: {
           limitAmount: targetAmount,
+          currency,
           notifyAt80: dto.notifyAt80 !== undefined ? dto.notifyAt80 : existing.notifyAt80,
           notifyAt100: dto.notifyAt100 !== undefined ? dto.notifyAt100 : existing.notifyAt100,
         },
@@ -123,6 +153,7 @@ export class BudgetsService {
           userId,
           categoryId: dto.categoryId,
           limitAmount: targetAmount,
+          currency,
           month: dto.month,
           year: dto.year,
           notifyAt80: dto.notifyAt80 !== undefined ? dto.notifyAt80 : true,
@@ -134,22 +165,8 @@ export class BudgetsService {
 
     const startOfMonth = new Date(dto.year, dto.month - 1, 1);
     const endOfMonth = new Date(dto.year, dto.month, 0, 23, 59, 59, 999);
-    const agg = await this.prisma.transaction.aggregate({
-      where: {
-        userId,
-        categoryId: { in: await this.categoryTreeIds(dto.categoryId) },
-        type: TransactionType.EXPENSE,
-        transactionDate: {
-          gte: startOfMonth,
-          lte: endOfMonth,
-        },
-      },
-      _sum: { amount: true },
-    });
-
-    const spent = Number(agg._sum.amount || 0);
-
-    return { success: true, data: this.serialize(budget, spent) };
+    const { spent, missingRates } = await this.calculateSpent(userId, budget, startOfMonth, endOfMonth);
+    return { success: true, data: this.serialize(budget, spent, missingRates) };
   }
 
   async remove(userId: string, id: string) {
