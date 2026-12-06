@@ -19,6 +19,7 @@ import { AdminGuard } from '../common/guards/admin.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Permission, RequirePermissions } from '../common/security/permissions';
 import { AdminService } from './admin.service';
+import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import {
   AdminReasonDto,
   AuditQueryDto,
@@ -30,6 +31,8 @@ import {
   UpdateAdminUserDto,
   OperationsQueryDto,
   SystemCategoriesQueryDto,
+  AdminRatesQueryDto,
+  UpsertAdminRateDto,
 } from './dto/admin.dto';
 
 const AdminEndpoint = (permission: Permission) =>
@@ -41,7 +44,10 @@ const AdminEndpoint = (permission: Permission) =>
 @Controller('admin')
 @UseGuards(JwtAuthGuard, AdminGuard, PermissionsGuard)
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly rates: ExchangeRatesService,
+  ) {}
 
   @Get('me')
   @AdminEndpoint(Permission.OverviewRead)
@@ -123,6 +129,21 @@ export class AdminController {
   @AdminEndpoint(Permission.CategoriesRead)
   categories(@Query() query: SystemCategoriesQueryDto) {
     return this.admin.categories(query);
+  }
+
+  @Get('exchange-rates')
+  @AdminEndpoint(Permission.RatesManage)
+  exchangeRates(@Query() query: AdminRatesQueryDto) {
+    return this.admin.exchangeRates(query);
+  }
+
+  @Post('exchange-rates')
+  @AdminEndpoint(Permission.RatesManage)
+  upsertRate(@CurrentUser() actor: AuthUser, @Body() dto: UpsertAdminRateDto) {
+    return this.rates.upsert(dto, actor, {
+      reason: dto.reason,
+      expectedUpdatedAt: dto.expectedUpdatedAt,
+    });
   }
 
   @Post('categories')

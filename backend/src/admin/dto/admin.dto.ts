@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import { UserRole, UserStatus } from '@prisma/client';
 import {
   IsBoolean,
+  IsDateString,
   IsEnum,
   IsHexColor,
   IsIn,
@@ -12,9 +13,11 @@ import {
   Length,
   Max,
   MaxLength,
+  Matches,
   Min,
   ValidateIf,
 } from 'class-validator';
+import { UpsertExchangeRateDto } from '../../exchange-rates/dto/upsert-exchange-rate.dto';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -57,6 +60,37 @@ export class OperationsQueryDto {
   @Type(() => Number)
   @IsIn([7, 30, 90])
   days = 7;
+}
+export class AdminRatesQueryDto extends PageDto {
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @Matches(/^[A-Z]{3}$/)
+  from?: string;
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @Matches(/^[A-Z]{3}$/)
+  to?: string;
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  startDate?: string;
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  endDate?: string;
+}
+export class UpsertAdminRateDto extends UpsertExchangeRateDto {
+  @Transform(trim)
+  @IsString()
+  @Length(3, 500)
+  reason: string;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt?: string;
 }
 export class SystemCategoriesQueryDto extends PageDto {
   @IsOptional()
@@ -136,6 +170,9 @@ export class CreateSystemCategoryDto extends AdminReasonDto {
   parentId?: string;
 }
 export class UpdateSystemCategoryDto extends AdminReasonDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt?: string;
   @ValidateIf((_, value) => value !== undefined)
   @Transform(trim)
   @IsString()
