@@ -61,6 +61,29 @@ export class OperationsQueryDto {
   @IsIn([7, 30, 90])
   days = 7;
 }
+export class MonitoringQueryDto extends PageDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn([7, 30])
+  days = 7;
+  @IsOptional()
+  @IsIn(['RECURRING', 'NOTIFICATIONS', 'CSV_IMPORT', 'BACKUP_RESTORE'])
+  source?: string;
+  @IsOptional()
+  @IsIn(['RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED'])
+  status?: string;
+  @IsOptional()
+  @IsIn(['jobs', 'sync'])
+  kind?: string;
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  attention?: string;
+}
+export class RecurringMonitorQueryDto extends PageDto {
+  @IsOptional()
+  @IsIn(['due', 'active', 'paused'])
+  state?: string;
+}
 export class AdminRatesQueryDto extends PageDto {
   @IsOptional()
   @Transform(({ value }) =>

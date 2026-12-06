@@ -6,6 +6,7 @@ import '../../core/network/api_headers.dart';
 import '../../core/services/finance_changes.dart';
 import '../../core/services/storage_service.dart';
 import '../models/admin_models.dart';
+import '../models/admin_monitoring_models.dart';
 import '../models/category_model.dart';
 
 class AdminApiException implements Exception {
@@ -77,6 +78,55 @@ class AdminApiService {
 
   static Future<AdminIdentity> me() async => AdminIdentity.fromJson(
     (await request('admin/me'))['data'] as Map<String, dynamic>,
+  );
+  static Future<AdminMonitoringSummary> monitoring(int days) async =>
+      AdminMonitoringSummary.fromJson(
+        (await request('admin/monitoring', query: {'days': '$days'}))['data']
+            as Map<String, dynamic>,
+      );
+
+  static Future<AdminPage<AdminRun>> monitoringRuns({
+    int page = 1,
+    int days = 7,
+    String? kind,
+    String? source,
+    String? status,
+    bool attention = false,
+  }) async => AdminPage.fromJson(
+    await request(
+      'admin/monitoring/runs',
+      query: {
+        'page': '$page',
+        'days': '$days',
+        'kind': kind,
+        'source': source,
+        'status': status,
+        'attention': attention ? 'true' : null,
+      },
+    ),
+    AdminRun.fromJson,
+  );
+
+  static Future<AdminPage<AdminRecurringSchedule>> monitoringRecurring({
+    int page = 1,
+    String? state,
+  }) async => AdminPage.fromJson(
+    await request(
+      'admin/monitoring/recurring',
+      query: {'page': '$page', 'state': state},
+    ),
+    AdminRecurringSchedule.fromJson,
+  );
+
+  static Future<AdminPage<AdminDeliveryIssue>> monitoringDeliveries({
+    int page = 1,
+    int days = 7,
+  }) async => AdminPage.fromJson(
+    await request(
+      'admin/monitoring/deliveries',
+      query: {'page': '$page', 'days': '$days'},
+    ),
+    AdminDeliveryIssue.fromJson,
   );
   static Future<Map<String, int>> overview() async {
     final data =

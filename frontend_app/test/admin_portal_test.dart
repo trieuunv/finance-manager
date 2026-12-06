@@ -29,6 +29,7 @@ import 'package:frontend_app/data/services/admin_api_service.dart';
 const _previewEnabled = bool.fromEnvironment('ADMIN_PREVIEW');
 const _permissions = [
   'overview:read',
+  'monitoring:read',
   'users:read',
   'users:manage',
   'categories:read',
@@ -48,6 +49,20 @@ class PortalFixture {
   bool allowed = true, uncertain = false, unavailable = false;
   bool conflict = false;
   Completer<http.Response>? pendingUsers;
+  final monitoringRuns = <Map<String, dynamic>>[
+    for (var i = 0; i < 23; i++)
+      {
+        'id': 'run-$i',
+        'source': i == 22 ? 'CSV_IMPORT' : 'RECURRING',
+        'status': i == 22 ? 'SUCCEEDED' : 'PARTIAL',
+        'startedAt': '2026-12-06T08:00:00Z',
+        'finishedAt': '2026-12-06T08:00:01Z',
+        'processed': 2,
+        'skipped': i == 22 ? 0 : 1,
+        'failed': 0,
+        'errorCode': i == 22 ? null : 'INSUFFICIENT_BALANCE',
+      },
+  ];
   final calls = <http.Request>[];
   final writes = <Map<String, dynamic>>[];
   final users = <Map<String, dynamic>>[
@@ -174,6 +189,87 @@ class PortalFixture {
                 'systemCategories': 24,
               },
             });
+    }
+    if (path == 'admin/monitoring') {
+      return response({
+        'data': {
+          'generatedAt': '2026-12-06T08:40:00Z',
+          'runs': {'PARTIAL': 22, 'SUCCEEDED': 1},
+          'recurring': {'due': 3, 'active': 4, 'paused': 1},
+          'deliveryAttention': 1,
+          'jobs': [
+            {
+              'source': 'RECURRING',
+              'health': 'STALE',
+              'intervalSeconds': 3600,
+              'latestRun': monitoringRuns.first,
+            },
+            {
+              'source': 'NOTIFICATIONS',
+              'health': 'UNOBSERVED',
+              'intervalSeconds': 60,
+              'latestRun': null,
+            },
+          ],
+        },
+      });
+    }
+    if (path == 'admin/monitoring/runs') {
+      return response(
+        page(
+          monitoringRuns
+              .where(
+                (run) =>
+                    (query['source'] == null ||
+                        run['source'] == query['source']) &&
+                    (query['status'] == null ||
+                        run['status'] == query['status']) &&
+                    (query['attention'] != 'true' ||
+                        ['FAILED', 'PARTIAL'].contains(run['status'])) &&
+                    (query['kind'] != 'sync' ||
+                        [
+                          'NOTIFICATIONS',
+                          'CSV_IMPORT',
+                          'BACKUP_RESTORE',
+                        ].contains(run['source'])) &&
+                    (query['kind'] != 'jobs' ||
+                        ['RECURRING', 'NOTIFICATIONS'].contains(run['source'])),
+              )
+              .toList(),
+          request,
+        ),
+      );
+    }
+    if (path == 'admin/monitoring/recurring') {
+      return response(
+        page([
+          {
+            'id': 'schedule-fixture',
+            'frequency': 'MONTHLY',
+            'isActive': true,
+            'isDue': true,
+            'nextExecutionDate': '2026-12-01T08:00:00Z',
+            'endDate': null,
+          },
+        ], request),
+      );
+    }
+    if (path == 'admin/monitoring/deliveries') {
+      return response(
+        page([
+          {
+            'id': 'delivery-fixture',
+            'status': 'UNKNOWN',
+            'attempts': 1,
+            'attemptedAt': '2026-12-06T08:00:00Z',
+            'nextAttemptAt': '2026-12-06T08:01:00Z',
+            'event': {
+              'category': 'ENTRY',
+              'scheduledFor': '2026-12-06T08:00:00Z',
+            },
+          },
+        ], request),
+      );
     }
     if (path == 'admin/operations') {
       final days = int.parse(query['days'] ?? '7');
@@ -613,16 +709,165 @@ void main() {
       await screenshot(tester, width < 600 ? 'mobile' : 'desktop');
       for (final name in [
         'Accounts',
+        'System monitoring',
         'System categories',
         'Exchange rates',
         'Admin audit log',
       ]) {
         await section(tester, name);
         expect(tester.takeException(), isNull);
+        if (name == 'System monitoring') {
+          await screenshot(
+            tester,
+            width < 600 ? 'monitoring-mobile' : 'monitoring-desktop',
+          );
+        }
       }
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+  testWidgets(
+    'monitoring paginates failures, filters synchronization and preserves filters',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'System monitoring');
+      expect(find.text('Delayed or interrupted'), findsOneWidget);
+      expect(find.text('No observed runs yet'), findsWidgets);
+      expect(
+        find.text('Recurring schedules skipped due to insufficient balance.'),
+        findsWidgets,
+      );
+      var request = fixture.calls.lastWhere(
+        (call) => call.url.path.endsWith('monitoring/runs'),
+      );
+      expect(request.url.queryParameters['attention'], 'true');
+      final next = find.widgetWithText(OutlinedButton, 'Next');
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      await loaded(tester);
+      request = fixture.calls.lastWhere(
+        (call) => call.url.path.endsWith('monitoring/runs'),
+      );
+      expect(request.url.queryParameters['page'], '2');
+      expect(find.text('22 records · Page 2/2'), findsOneWidget);
+      final sync = find.byKey(const ValueKey('monitor-sync'));
+      await tester.ensureVisible(sync);
+      await tester.tap(sync);
+      await loaded(tester);
+      expect(find.text('Run ID: run-22'), findsOneWidget);
+      final source = find.byKey(const ValueKey('monitor-source-sync'));
+      await tester.ensureVisible(source);
+      await tester.tap(source);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CSV transaction import').last);
+      await loaded(tester);
+      request = fixture.calls.lastWhere(
+        (call) => call.url.path.endsWith('monitoring/runs'),
+      );
+      expect(request.url.queryParameters, containsPair('source', 'CSV_IMPORT'));
+      expect(request.url.queryParameters, containsPair('kind', 'sync'));
+      expect(request.url.queryParameters, containsPair('page', '1'));
+      await section(tester, 'Accounts');
+      await section(tester, 'System monitoring');
+      expect(find.byKey(const ValueKey('monitor-source-sync')), findsOneWidget);
+      expect(find.text('Run ID: run-22'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('monitor-days')));
+      await tester.tap(find.byKey(const ValueKey('monitor-days')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Last 30 days').last);
+      await loaded(tester);
+      request = fixture.calls.lastWhere(
+        (call) => call.url.path.endsWith('monitoring/runs'),
+      );
+      expect(request.url.queryParameters, containsPair('days', '30'));
+      expect(request.url.queryParameters, containsPair('source', 'CSV_IMPORT'));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'monitoring shows private schedule metadata and delivery issues on mobile',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app(scale: 1.8));
+      await loaded(tester);
+      await section(tester, 'System monitoring');
+      for (final tab in ['recurring', 'deliveries']) {
+        final chip = find.byKey(ValueKey('monitor-$tab'));
+        await tester.ensureVisible(chip);
+        await tester.tap(chip);
+        await loaded(tester);
+        expect(tester.takeException(), isNull);
+      }
+      expect(find.text('Delivery outcome unknown'), findsOneWidget);
+      expect(find.text('Delivery ID: delivery-fixture'), findsOneWidget);
+      final schedules = find.byKey(const ValueKey('monitor-recurring'));
+      await tester.ensureVisible(schedules);
+      await tester.tap(schedules);
+      await loaded(tester);
+      expect(find.text('Schedule ID: schedule-fixture'), findsOneWidget);
+      final state = find.byKey(const ValueKey('monitor-recurring-state'));
+      await tester.ensureVisible(state);
+      await tester.tap(state);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Due').last);
+      await loaded(tester);
+      expect(
+        fixture.calls
+            .lastWhere((call) => call.url.path.endsWith('monitoring/recurring'))
+            .url
+            .queryParameters,
+        containsPair('state', 'due'),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'monitoring localizes empty histories and clears data when access is lost',
+    (tester) async {
+      fixture.monitoringRuns.clear();
+      tester.view.physicalSize = const Size(1400, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      // Keep the summary fixture valid while serving an empty history.
+      fixture.monitoringRuns.add({
+        'id': 'success',
+        'source': 'CSV_IMPORT',
+        'status': 'SUCCEEDED',
+        'startedAt': '2026-12-06T08:00:00Z',
+        'finishedAt': null,
+        'processed': 1,
+        'skipped': 0,
+        'failed': 0,
+      });
+      await tester.pumpWidget(app(language: 'vi'));
+      await loaded(tester);
+      await section(tester, 'Giám sát hệ thống');
+      expect(find.text('Chưa có bản ghi giám sát phù hợp.'), findsOneWidget);
+      fixture.allowed = false;
+      await tester.tap(find.byTooltip('Làm mới'));
+      await loaded(tester);
+      expect(
+        find.text('Bạn không có quyền truy cập cổng quản trị'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('monitor-runs')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets(
     'account filters and display-name edits preserve authentication fields',
     (tester) async {

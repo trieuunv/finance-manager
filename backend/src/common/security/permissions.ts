@@ -3,6 +3,7 @@ import { UserRole } from '@prisma/client';
 
 export enum Permission {
   OverviewRead = 'overview:read',
+  MonitoringRead = 'monitoring:read',
   UsersRead = 'users:read',
   UsersManage = 'users:manage',
   RolesManage = 'roles:manage',
@@ -14,6 +15,7 @@ export enum Permission {
 
 const adminPermissions = [
   Permission.OverviewRead,
+  Permission.MonitoringRead,
   Permission.UsersRead,
   Permission.UsersManage,
   Permission.CategoriesRead,
