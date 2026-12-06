@@ -1,5 +1,13 @@
 // Administrative interface messages.
 const adminEnglishTranslations = <String, String>{
+  'Khoảng ngày áp dụng': 'Effective date range',
+  'Xóa lọc ngày': 'Clear date filter',
+  'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc':
+      'The start date must be on or before the end date',
+  'Tỷ giá đã thay đổi. Vui lòng tải lại dữ liệu.':
+      'The exchange rate has changed. Please reload the data.',
+  'Danh mục đã thay đổi. Vui lòng tải lại dữ liệu.':
+      'The category has changed. Please reload the data.',
   'Tải lại dữ liệu': 'Reload data',
   'Trường đã cập nhật': 'Updated fields',
   'Tìm tên, email hoặc ID': 'Search name, email or ID',

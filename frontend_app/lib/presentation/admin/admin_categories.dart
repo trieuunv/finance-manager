@@ -161,6 +161,8 @@ class _AdminCategoriesState extends State<AdminCategories> {
                 'icon': icon,
                 'color': color,
                 'reason': reason,
+                if (item?.updatedAt != null)
+                  'expectedUpdatedAt': item!.updatedAt!.toIso8601String(),
                 if (item == null) 'type': type,
                 if (parent != null) 'parentId': parent.id,
               },
@@ -191,7 +193,12 @@ class _AdminCategoriesState extends State<AdminCategories> {
           await AdminApiService.request(
             'admin/categories/${Uri.encodeComponent(item.id)}',
             method: 'PATCH',
-            body: {'isArchived': !item.isArchived, 'reason': reason},
+            body: {
+              'isArchived': !item.isArchived,
+              'reason': reason,
+              if (item.updatedAt != null)
+                'expectedUpdatedAt': item.updatedAt!.toIso8601String(),
+            },
           );
         },
       ),

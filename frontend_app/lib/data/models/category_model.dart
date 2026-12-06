@@ -9,6 +9,7 @@ class CategoryModel {
   final String? parentName;
   final bool isDefault;
   final bool isArchived;
+  final DateTime? updatedAt;
   final List<CategoryModel> subCategories;
 
   CategoryModel({
@@ -22,6 +23,7 @@ class CategoryModel {
     this.parentName,
     required this.isDefault,
     this.isArchived = false,
+    this.updatedAt,
     this.subCategories = const [],
   });
 
@@ -42,6 +44,9 @@ class CategoryModel {
       parentName: (json['parent'] as Map<String, dynamic>?)?['name'] as String?,
       isDefault: json['isDefault'] ?? false,
       isArchived: json['isArchived'] ?? false,
+      updatedAt: json['updatedAt'] == null
+          ? null
+          : DateTime.parse(json['updatedAt'] as String).toUtc(),
       subCategories: subsList,
     );
   }

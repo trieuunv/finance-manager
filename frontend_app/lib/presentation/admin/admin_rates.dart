@@ -55,6 +55,24 @@ class _AdminRatesState extends State<AdminRates> {
     'CAD',
   ];
   String? _from, _to;
+  int _page = 1;
+  DateTimeRange? _dates;
+
+  Future<void> _pickDates() async {
+    final value = await showDateRangePicker(
+      context: context,
+      initialDateRange: _dates,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2200),
+    );
+    if (value != null && mounted) {
+      setState(() {
+        _dates = value;
+        _page = 1;
+      });
+    }
+  }
+
   Future<void> _edit([AdminRate? initial]) async {
     var from = initial?.from ?? 'USD', to = initial?.to ?? 'VND';
     var date = initial?.effectiveDate ?? DateTime.now();
@@ -68,7 +86,6 @@ class _AdminRatesState extends State<AdminRates> {
         context,
         AdminMutationDialog(
           title: initial == null ? 'Đặt tỷ giá mới' : 'Sửa tỷ giá',
-          requireReason: false,
           explanation: context.tr(
             'Tỷ giá này được dùng chung cho mọi tài khoản và được ghi vào nhật ký quản trị.',
           ),
@@ -159,15 +176,18 @@ class _AdminRatesState extends State<AdminRates> {
               ],
             ),
           ),
-          submit: (_) async {
+          submit: (reason) async {
             await AdminApiService.request(
-              'exchange-rates',
+              'admin/exchange-rates',
               method: 'POST',
               body: {
                 'fromCurrency': from,
                 'toCurrency': to,
                 'rate': parseAdminRate(context, input.text),
                 'effectiveDate': DateFormat('yyyy-MM-dd').format(date),
+                'reason': reason,
+                if (initial?.updatedAt != null)
+                  'expectedUpdatedAt': initial!.updatedAt!.toIso8601String(),
               },
             );
           },
@@ -223,6 +243,7 @@ class _AdminRatesState extends State<AdminRates> {
                       ),
                     ],
                     onChanged: (value) => setState(() {
+                      _page = 1;
                       if (source) {
                         _from = value;
                       } else {
@@ -231,59 +252,88 @@ class _AdminRatesState extends State<AdminRates> {
                     }),
                   ),
                 ),
+              OutlinedButton.icon(
+                onPressed: _pickDates,
+                icon: const Icon(Icons.date_range),
+                label: Text(
+                  _dates == null
+                      ? context.tr('Khoảng ngày áp dụng')
+                      : '${context.date(_dates!.start)} – ${context.date(_dates!.end)}',
+                ),
+              ),
+              if (_dates != null)
+                TextButton.icon(
+                  onPressed: () => setState(() {
+                    _dates = null;
+                    _page = 1;
+                  }),
+                  icon: const Icon(Icons.clear),
+                  label: Text(context.tr('Xóa lọc ngày')),
+                ),
             ],
           ),
-          const SizedBox(height: 16),
-          Text(
-            context.tr(
-              'Hiển thị tối đa 200 tỷ giá gần nhất. Lọc theo cặp tiền tệ để thu hẹp kết quả.',
-            ),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
           const SizedBox(height: 20),
-          AdminLoad<List<AdminRate>>(
-            queryKey: '$_from:$_to',
+          AdminLoad<AdminPage<AdminRate>>(
+            queryKey: '$_page:$_from:$_to:$_dates',
             revision: widget.revision,
             onAccessError: widget.onAccessError,
-            load: () => AdminApiService.rates(from: _from, to: _to),
-            builder: (rates) => rates.isEmpty
-                ? const AdminEmpty('Chưa có tỷ giá phù hợp.')
-                : Column(
-                    children: [
-                      for (final rate in rates)
-                        Card(
-                          elevation: 0,
-                          child: AdaptiveTile(
-                            leading: const Icon(Icons.currency_exchange),
-                            title: Text(
-                              '${rate.from} → ${rate.to}',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const SizedBox(height: 8),
-                                Text(
-                                  '1 ${rate.from} = ${hidden ? AmountPrivacy.mask : NumberFormat('#,##0.######', context.formatLocale).format(rate.rate)} ${rate.to}',
-                                  style: Theme.of(context).textTheme.titleLarge,
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  context.tr('Ngày áp dụng: {0}', [
-                                    context.date(rate.effectiveDate),
-                                  ]),
-                                ),
-                              ],
-                            ),
-                            trailing: OutlinedButton.icon(
+            load: () => AdminApiService.rates(
+              page: _page,
+              from: _from,
+              to: _to,
+              startDate: _dates == null
+                  ? null
+                  : DateFormat('yyyy-MM-dd').format(_dates!.start),
+              endDate: _dates == null
+                  ? null
+                  : DateFormat('yyyy-MM-dd').format(_dates!.end),
+            ),
+            builder: (data) => Column(
+              children: [
+                if (data.items.isEmpty)
+                  const AdminEmpty('Chưa có tỷ giá phù hợp.'),
+                for (final rate in data.items)
+                  Card(
+                    elevation: 0,
+                    child: AdaptiveTile(
+                      leading: const Icon(Icons.currency_exchange),
+                      title: Text(
+                        '${rate.from} → ${rate.to}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 8),
+                          Text(
+                            '1 ${rate.from} = ${hidden ? AmountPrivacy.mask : NumberFormat('#,##0.######', context.formatLocale).format(rate.rate)} ${rate.to}',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            context.tr('Ngày áp dụng: {0}', [
+                              context.date(rate.effectiveDate),
+                            ]),
+                          ),
+                        ],
+                      ),
+                      trailing: widget.identity.can('rates:manage')
+                          ? OutlinedButton.icon(
                               onPressed: () => _edit(rate),
                               icon: const Icon(Icons.edit_outlined),
                               label: Text(context.tr('Sửa tỷ giá')),
-                            ),
-                          ),
-                        ),
-                    ],
+                            )
+                          : null,
+                    ),
                   ),
+                AdminPagination(
+                  page: data.page,
+                  total: data.total,
+                  totalPages: data.totalPages,
+                  onPage: (value) => setState(() => _page = value),
+                ),
+              ],
+            ),
           ),
         ],
       ),

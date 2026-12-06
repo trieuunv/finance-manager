@@ -172,12 +172,14 @@ class AdminRate {
   final String id, from, to;
   final double rate;
   final DateTime effectiveDate;
+  final DateTime? updatedAt;
   const AdminRate({
     required this.id,
     required this.from,
     required this.to,
     required this.rate,
     required this.effectiveDate,
+    this.updatedAt,
   });
   factory AdminRate.fromJson(Map<String, dynamic> json) => AdminRate(
     id: json['id'] as String,
@@ -185,5 +187,8 @@ class AdminRate {
     to: json['toCurrency'] as String,
     rate: (json['rate'] as num).toDouble(),
     effectiveDate: DateTime.parse(json['effectiveDate'] as String),
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.parse(json['updatedAt'] as String).toUtc(),
   );
 }
