@@ -14,6 +14,7 @@ import '../admin/admin_users.dart';
 import '../admin/admin_categories.dart';
 import '../admin/admin_rates.dart';
 import '../admin/admin_audit.dart';
+import '../admin/admin_monitoring.dart';
 import '../admin/admin_widgets.dart';
 import '../widgets/load_error.dart';
 
@@ -136,6 +137,8 @@ class _AdminPortalScreenState extends State<AdminPortalScreen>
       ('overview', Icons.space_dashboard_outlined, 'Tổng quan vận hành'),
     if (identity.can('users:read'))
       ('users', Icons.people_outline, 'Tài khoản'),
+    if (identity.can('monitoring:read'))
+      ('monitoring', Icons.monitor_heart_outlined, 'Giám sát hệ thống'),
     if (identity.can('categories:read'))
       ('categories', Icons.category_outlined, 'Danh mục hệ thống'),
     if (identity.can('rates:manage'))
@@ -153,6 +156,10 @@ class _AdminPortalScreenState extends State<AdminPortalScreen>
   }
 
   Widget _page(String section, AdminIdentity identity) => switch (section) {
+    'monitoring' => AdminMonitoring(
+      revision: _revision,
+      onAccessError: _accessError,
+    ),
     'users' => AdminUsers(
       identity: identity,
       revision: _revision,

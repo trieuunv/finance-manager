@@ -5,6 +5,8 @@ session authentication. Roles are stored on the user row, loaded on every
 authenticated request, and returned by registration, sign-in and `/auth/me`.
 The Flutter application includes a management portal with an operational dashboard,
 account management, shared categories, exchange rates and audit history.
+System monitoring adds execution histories, worker freshness and synchronization
+results.
 
 ## Management portal
 
@@ -86,12 +88,84 @@ heartbeat, provider uptime measurement or promise of successful delivery. Due
 recurring counts likewise do not represent an execution history. No message
 bodies, push tokens, session credentials or personal financial amounts are exposed.
 
+## System monitoring
+
+Open **Management portal → System monitoring** with `monitoring:read` (ADMIN and
+SUPER_ADMIN). The page includes job failures, job execution history, recurring
+schedules, synchronization results and notification delivery issues. Histories
+support 7/30-day windows, source/status filters and server pagination. The portal's
+existing foreground refresh, access revalidation and English/Vietnamese settings
+also apply here. Changing a filter returns to page one.
+
+Server-owned `operational_runs` rows record scheduled recurring executions,
+notification worker passes, CSV imports and backup restores. They contain source,
+start/finish timestamps, outcome, processed/skipped/failed counts and a fixed error
+code. A notification pass counts synchronized accounts, a recurring pass counts
+booked occurrences, CSV imports count rows, and a restore counts one completed
+operation. Expected duplicate CSV rows are skipped without marking the run failed.
+Insufficient balance marks a recurring pass as needing review. Mixed successes and
+failures are `PARTIAL`; all failed attempts are `FAILED`. An unfinished run remains
+`RUNNING`, including after an interrupted server process; its completion is never
+assumed. Already-running passes are not recorded twice by the local overlap guard.
+
+Worker status is based on the latest observed pass across server instances, not a
+provider health check. A pass older than five minutes for notifications or two
+hours for recurring execution is `STALE`. A worker with no observations is
+`UNOBSERVED`. A recent completed success is `HEALTHY`; recent failures/partial
+passes need attention. Recurring schedules expose only their opaque ID, frequency,
+active/due state and dates. Due means active with a next date at or before the
+snapshot; it does not assert that a financial transaction has been booked.
+
+Delivery issues include `UNKNOWN`, `RETRY`, `EXPIRED`, `UNCONFIGURED`, pending
+deliveries with previous attempts, and `SENDING` rows in flight for over five
+minutes. Cancelled events and events scheduled outside the selected lookback are
+excluded. Unknown outcomes do not trigger an administrative resend; the worker's
+existing delivery/duplicate protections remain in charge. Only delivery IDs,
+categories, states, attempt counts and dates are exposed.
+
+These records never store request bodies, exception messages, transaction amounts,
+names, credentials, push tokens or device identifiers. Imported personal
+`syncAuditLogs` are not treated as trusted worker observations. Monitoring writes
+are best effort: a telemetry storage failure is logged and does not change the
+financial operation's result. Database outages may therefore leave gaps or
+unfinished runs. Reads fail visibly rather than claiming that missing data is a
+healthy state. Metadata older than 30 days is removed daily at 03:00 server time;
+API history windows exclude older records even before cleanup runs. Monitoring
+records are excluded from personal backups and cannot be edited through the API.
+
+| Method and route | Purpose |
+| --- | --- |
+| `GET /admin/monitoring?days=7\|30` | Snapshot, run counters, due schedules and worker freshness |
+| `GET /admin/monitoring/runs` | Paginated runs; `days`, `kind=jobs\|sync`, `source=RECURRING\|NOTIFICATIONS\|CSV_IMPORT\|BACKUP_RESTORE`, `status=RUNNING\|SUCCEEDED\|PARTIAL\|FAILED`, `attention=true\|false` |
+| `GET /admin/monitoring/recurring` | Paginated schedule metadata; `state=due\|active\|paused` |
+| `GET /admin/monitoring/deliveries?days=7\|30` | Paginated notification delivery issues |
+
+All routes require the existing JWT, administrator and permission guards and return
+`Cache-Control: no-store`. Counts/lists use repeatable-read snapshots. Apply
+`20261206000000_operational_monitoring` before starting this version of the backend:
+
+```powershell
+cd backend
+npx prisma migrate deploy
+npx prisma generate
+npm run build
+```
+
+The admin integration test applies the actual migration to its isolated database
+and checks both administrative roles, ordinary/unauthenticated denial, pagination,
+filter validation, worker freshness, actual scheduled execution and balance skips,
+rejected restores, retention and metadata privacy. Unit tests also cover partial
+worker failures, overlap guard release and telemetry storage failures. Portal tests
+cover monitoring filters, pagination, small screens with large text, localization
+and access loss.
+
 ## Roles and permissions
 
 | Capability | USER | ADMIN | SUPER_ADMIN |
 | --- | --- | --- | --- |
 | Personal and group features with existing ownership checks | Yes | Yes | Yes |
 | Administrative overview, account metadata, audit history | No | Yes | Yes |
+| Monitor failures, recurring jobs and synchronization | No | Yes | Yes |
 | Correct account display names with an audit reason | No | USER targets only | Other accounts |
 | Create/edit/archive shared system categories; update global rates | No | Yes | Yes |
 | Suspend/reactivate accounts; revoke their sessions | No | USER targets only | Other accounts |

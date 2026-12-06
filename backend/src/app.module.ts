@@ -21,12 +21,14 @@ import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { SplitBillsModule } from './split-bills/split-bills.module';
 import { GroupsModule } from './groups/groups.module';
 import { AdminModule } from './admin/admin.module';
+import { MonitoringModule } from './monitoring/monitoring.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
     PrismaModule,
+    MonitoringModule,
     ExchangeRatesModule,
     AuthModule,
     AdminModule,

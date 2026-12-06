@@ -10,6 +10,10 @@ import { CreateRecurringTransactionDto } from './dto/create-recurring-transactio
 import { UpdateRecurringTransactionDto } from './dto/update-recurring-transaction.dto';
 import { FrequencyType, Prisma, TransactionType } from '@prisma/client';
 import { serializeWallet } from '../common/utils/serialize';
+import {
+  MonitoringService,
+  RunMetrics,
+} from '../monitoring/monitoring.service';
 
 type RecurringWithRelations = Prisma.RecurringTransactionGetPayload<{
   include: { wallet: true; category: true };
@@ -23,7 +27,10 @@ export class RecurringTransactionsService {
   private readonly logger = new Logger(RecurringTransactionsService.name);
   private processing = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly monitoring: MonitoringService,
+  ) {}
 
   private calculateNextDate(from: Date, frequency: FrequencyType): Date {
     const next = new Date(from);
@@ -225,6 +232,8 @@ export class RecurringTransactionsService {
     this.processing = true;
     let executed = 0;
     let skipped = 0;
+    const runId = await this.monitoring.start('RECURRING');
+    const metrics: RunMetrics = { processed: 0, skipped: 0, failed: 0 };
 
     try {
       const dueItems = await this.prisma.recurringTransaction.findMany({
@@ -252,6 +261,7 @@ export class RecurringTransactionsService {
                 `Bỏ qua định kỳ ${item.id}: ví ${item.walletId} không đủ số dư`,
               );
               skipped++;
+              metrics.errorCode ??= 'INSUFFICIENT_BALANCE';
               break;
             }
 
@@ -267,15 +277,22 @@ export class RecurringTransactionsService {
             if (result.isExpired) break;
           }
         } catch (error) {
+          metrics.failed++;
+          metrics.errorCode = 'RECURRING_EXECUTION_FAILED';
           this.logger.error(`Xử lý định kỳ ${due.id} thất bại`, error as Error);
         }
       }
     } catch (error) {
+      metrics.failed++;
+      metrics.errorCode = 'RECURRING_LOAD_FAILED';
       this.logger.error(
         'Không tải được danh sách định kỳ đến hạn',
         error as Error,
       );
     } finally {
+      metrics.processed = executed;
+      metrics.skipped = skipped;
+      await this.monitoring.finish(runId, metrics);
       this.processing = false;
     }
 

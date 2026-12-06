@@ -54,6 +54,7 @@ try {
   await master.$executeRawUnsafe(`CREATE DATABASE "${databaseName}"`);
   created = true;
   const baseline = (await readFile('prisma/schema.prisma', 'utf8'))
+    .replace(/model OperationalRun \{[\s\S]*?^\}/m, '')
     .replace(/model AdminAuditLog \{[\s\S]*?^\}/m, '')
     .replace(/enum UserRole \{[\s\S]*?^\}/m, '')
     .replace(/enum UserStatus \{[\s\S]*?^\}/m, '')
@@ -72,6 +73,14 @@ try {
     'prisma/migrations/20261205000000_admin_rbac/migration.sql',
   ]);
   process.env.DATABASE_URL = testUrl.toString();
+  prismaCommand([
+    'db',
+    'execute',
+    '--schema',
+    'prisma/schema.prisma',
+    '--file',
+    'prisma/migrations/20261206000000_operational_monitoring/migration.sql',
+  ]);
   const migrated = await database.user.findUnique({
     where: { id: 'legacy-admin-candidate' },
   });
@@ -189,6 +198,10 @@ try {
     ['admin/me'],
     ['admin/overview'],
     ['admin/operations'],
+    ['admin/monitoring'],
+    ['admin/monitoring/runs'],
+    ['admin/monitoring/recurring'],
+    ['admin/monitoring/deliveries'],
     ['admin/users'],
     [`admin/users/${ordinary.user.id}`],
     [
@@ -436,6 +449,298 @@ try {
   }
 
   stage =
+    'monitoring snapshots, execution histories, pagination and metadata privacy';
+  const monitorNow = new Date();
+  const ago = (ms) => new Date(monitorNow.getTime() - ms);
+  await database.operationalRun.createMany({
+    data: [
+      ...Array.from({ length: 23 }, (_, i) => ({
+        id: `monitor-failed-${i.toString().padStart(2, '0')}`,
+        source: 'RECURRING',
+        status: 'FAILED',
+        startedAt: ago(60000),
+        finishedAt: ago(59000),
+        processed: 0,
+        failed: 1,
+        errorCode: 'RECURRING_EXECUTION_FAILED',
+      })),
+      {
+        id: 'monitor-stale',
+        source: 'NOTIFICATIONS',
+        status: 'RUNNING',
+        startedAt: ago(600000),
+      },
+      {
+        id: 'monitor-sync',
+        source: 'CSV_IMPORT',
+        status: 'SUCCEEDED',
+        startedAt: ago(1000),
+        finishedAt: ago(500),
+        processed: 2,
+      },
+      {
+        id: 'monitor-restore',
+        source: 'BACKUP_RESTORE',
+        status: 'FAILED',
+        startedAt: ago(1000),
+        finishedAt: ago(500),
+        failed: 1,
+        errorCode: 'REQUEST_REJECTED',
+      },
+      {
+        id: 'monitor-older',
+        source: 'CSV_IMPORT',
+        status: 'SUCCEEDED',
+        startedAt: ago(8 * 86400000),
+        finishedAt: ago(8 * 86400000 - 500),
+        processed: 3,
+      },
+      {
+        id: 'monitor-expired',
+        source: 'CSV_IMPORT',
+        status: 'SUCCEEDED',
+        startedAt: ago(31 * 86400000),
+        processed: 4,
+      },
+    ],
+  });
+  const monitorResponse = await call('admin/monitoring', superAdmin);
+  assert.equal(monitorResponse.cacheControl, 'no-store');
+  assert.equal(monitorResponse.data.data.runs.FAILED, 24);
+  assert.equal(
+    monitorResponse.data.data.jobs.find((job) => job.source === 'NOTIFICATIONS')
+      .health,
+    'STALE',
+  );
+  assert.equal(
+    monitorResponse.data.data.jobs.find((job) => job.source === 'RECURRING')
+      .health,
+    'ATTENTION',
+  );
+  const runPage1 = await ok(
+    'admin/monitoring/runs?attention=true&limit=20',
+    superAdmin,
+  );
+  const runPage2 = await ok(
+    'admin/monitoring/runs?attention=true&limit=20&page=2',
+    superAdmin,
+  );
+  assert.equal(runPage1.meta.total, 24);
+  assert.equal(runPage2.data.length, 4);
+  assert.ok(
+    !runPage1.data.some((run) =>
+      runPage2.data.some((other) => other.id === run.id),
+    ),
+  );
+  assert.equal(
+    (await ok('admin/monitoring/runs?kind=sync&source=CSV_IMPORT', superAdmin))
+      .meta.total,
+    1,
+  );
+  assert.equal(
+    (
+      await ok(
+        'admin/monitoring/runs?kind=sync&source=CSV_IMPORT&days=30',
+        superAdmin,
+      )
+    ).meta.total,
+    2,
+  );
+  assert.equal(
+    (await ok('admin/monitoring/runs?kind=jobs&source=CSV_IMPORT', superAdmin))
+      .meta.total,
+    0,
+  );
+  for (const query of [
+    'days=90',
+    'source=OTHER',
+    'status=OTHER',
+    'kind=other',
+    'attention=yes',
+    'page=0',
+    'limit=101',
+    'userId=other',
+  ])
+    assert.equal(
+      (await call(`admin/monitoring/runs?${query}`, superAdmin)).status,
+      400,
+    );
+  assert.equal(
+    (await call('admin/monitoring/recurring?state=other', superAdmin)).status,
+    400,
+  );
+  const issueList = await ok('admin/monitoring/deliveries', superAdmin);
+  assert.equal(issueList.meta.total, 1);
+  assert.equal(issueList.data[0].status, 'UNKNOWN');
+  assert.ok(!JSON.stringify(issueList).includes('PRIVATE_OPERATIONS'));
+  for (const field of ['token', 'userId', 'deviceId', 'title', 'body'])
+    assert.ok(!Object.hasOwn(issueList.data[0], field));
+  for (const [key, status, attempts, attemptedAt, scheduledFor] of [
+    ['retrying', 'PENDING', 2, ago(60000), monitorNow],
+    ['stuck', 'SENDING', 1, ago(360000), monitorNow],
+    ['in-flight', 'SENDING', 1, ago(60000), monitorNow],
+    ['expired', 'EXPIRED', 1, ago(60000), monitorNow],
+    ['old', 'UNKNOWN', 1, ago(8 * 86400000), ago(8 * 86400000)],
+    [
+      'future',
+      'UNKNOWN',
+      1,
+      monitorNow,
+      new Date(monitorNow.getTime() + 86400000),
+    ],
+  ]) {
+    const event = await database.notificationEvent.create({
+      data: {
+        userId: ordinary.user.id,
+        eventKey: `monitor-delivery-${key}`,
+        category: 'ENTRY',
+        scheduledFor,
+        deliverAt: scheduledFor,
+        title: 'PRIVATE_MONITORING_TITLE',
+        body: 'PRIVATE_MONITORING_BODY',
+      },
+    });
+    await database.notificationDelivery.create({
+      data: {
+        eventId: event.id,
+        deviceId: metricsDevice.id,
+        status,
+        attempts,
+        attemptedAt,
+      },
+    });
+  }
+  assert.equal(
+    (await ok('admin/monitoring/deliveries', superAdmin)).meta.total,
+    4,
+  );
+  assert.equal(
+    (await ok('admin/monitoring/deliveries?days=30', superAdmin)).meta.total,
+    5,
+  );
+  assert.equal(
+    (await ok('admin/monitoring', superAdmin)).data.deliveryAttention,
+    4,
+  );
+
+  // Observe actual jobs and import failures through the running application.
+  const monitorWallet = await database.wallet.create({
+    data: {
+      userId: ordinary.user.id,
+      name: 'PRIVATE_MONITORING_WALLET',
+      balance: 100,
+    },
+  });
+  const monitorCategory = await database.category.create({
+    data: {
+      userId: ordinary.user.id,
+      name: 'PRIVATE_MONITORING_CATEGORY',
+      type: 'EXPENSE',
+    },
+  });
+  const monitorSchedule = await database.recurringTransaction.create({
+    data: {
+      userId: ordinary.user.id,
+      walletId: monitorWallet.id,
+      categoryId: monitorCategory.id,
+      amount: 1,
+      type: 'EXPENSE',
+      frequency: 'DAILY',
+      startDate: ago(2000),
+      nextExecutionDate: ago(2000),
+    },
+  });
+  const dueSchedules = await ok(
+    'admin/monitoring/recurring?state=due',
+    superAdmin,
+  );
+  assert.ok(
+    dueSchedules.data.some((row) => row.id === monitorSchedule.id && row.isDue),
+  );
+  assert.ok(!JSON.stringify(dueSchedules).includes('PRIVATE_MONITORING'));
+  for (const field of ['amount', 'walletId', 'userId', 'categoryId'])
+    assert.ok(!Object.hasOwn(dueSchedules.data[0], field));
+  const {
+    RecurringTransactionsService,
+  } = require('../dist/recurring-transactions/recurring-transactions.service.js');
+  const recurringWorker = app.get(RecurringTransactionsService);
+  assert.equal((await recurringWorker.processDue()).executed, 1);
+  let observedRun = (
+    await ok('admin/monitoring/runs?source=RECURRING&limit=1', superAdmin)
+  ).data[0];
+  assert.equal(observedRun.status, 'SUCCEEDED');
+  assert.equal(observedRun.processed, 1);
+  await database.wallet.update({
+    where: { id: monitorWallet.id },
+    data: { balance: 0 },
+  });
+  await database.recurringTransaction.update({
+    where: { id: monitorSchedule.id },
+    data: { nextExecutionDate: ago(1000) },
+  });
+  assert.equal((await recurringWorker.processDue()).skipped, 1);
+  observedRun = (
+    await ok('admin/monitoring/runs?source=RECURRING&limit=1', superAdmin)
+  ).data[0];
+  assert.equal(observedRun.status, 'PARTIAL');
+  assert.equal(observedRun.errorCode, 'INSUFFICIENT_BALANCE');
+  // Keep later unrelated assertions stable.
+  await database.recurringTransaction.update({
+    where: { id: monitorSchedule.id },
+    data: { isActive: false },
+  });
+  assert.equal(
+    (await call('data/backup/import', ordinary, { format: 'invalid' })).status,
+    400,
+  );
+  const rejectedRestore = (
+    await ok('admin/monitoring/runs?source=BACKUP_RESTORE&limit=1', superAdmin)
+  ).data[0];
+  assert.equal(rejectedRestore.status, 'FAILED');
+  assert.equal(rejectedRestore.errorCode, 'REQUEST_REJECTED');
+  const csvImport = {
+    walletId: monitorWallet.id,
+    csv: 'date,amount,type,note\n2026-12-05,10,INCOME,PRIVATE_MONITORING_CSV',
+    mapping: { date: 0, amount: 1, type: 2, note: 3 },
+  };
+  assert.equal(
+    (await ok('data/transactions/import', ordinary, csvImport)).imported,
+    1,
+  );
+  assert.equal(
+    (await ok('data/transactions/import', ordinary, csvImport)).duplicates,
+    1,
+  );
+  const observedImport = (
+    await ok('admin/monitoring/runs?source=CSV_IMPORT&limit=1', superAdmin)
+  ).data[0];
+  assert.equal(observedImport.status, 'SUCCEEDED');
+  assert.equal(observedImport.skipped, 1);
+  assert.ok(!JSON.stringify(observedImport).includes('PRIVATE_MONITORING'));
+  const backup = await ok('data/backup', ordinary);
+  assert.ok(!Object.hasOwn(backup.data, 'operationalRuns'));
+  const retainedRunCount = await database.operationalRun.count();
+  await ok('data/backup/import', ordinary, { ...backup, strategy: 'merge' });
+  assert.equal(await database.operationalRun.count(), retainedRunCount + 1);
+  const observedRestore = (
+    await ok('admin/monitoring/runs?source=BACKUP_RESTORE&limit=1', superAdmin)
+  ).data[0];
+  assert.equal(observedRestore.status, 'SUCCEEDED');
+  assert.equal(observedRestore.processed, 1);
+  const {
+    MonitoringService,
+  } = require('../dist/monitoring/monitoring.service.js');
+  await app.get(MonitoringService).cleanup();
+  assert.equal(
+    await database.operationalRun.count({ where: { id: 'monitor-expired' } }),
+    0,
+  );
+  assert.equal(
+    await database.operationalRun.count({ where: { id: 'monitor-older' } }),
+    1,
+  );
+
+  stage =
     'verified role grants, permission boundaries and immediate session revocation';
   const staff = await register('staff');
   const unverified = await register('unverified');
@@ -510,6 +815,13 @@ try {
   assert.equal(disabledDevice.enabled, false);
   assert.equal(disabledDevice.token, null);
   let admin = await login(staff);
+  for (const path of [
+    'admin/monitoring',
+    'admin/monitoring/runs',
+    'admin/monitoring/recurring',
+    'admin/monitoring/deliveries',
+  ])
+    assert.equal((await call(path, admin)).status, 200);
   stage = 'account profile management and stale-write protection';
   const accountPath = `admin/users/${ordinary.user.id}`;
   const originalProfile = (await ok(accountPath, admin)).data;
@@ -1220,7 +1532,7 @@ try {
     retainedAuditCount,
   );
   console.log(
-    'PASS actual RBAC migration, explicit bootstrap, every Admin route, current DB roles, safe projections, role/status/session revocation, system categories, rates, atomic audit rollback, hierarchy and concurrent SUPER_ADMIN protection',
+    'PASS actual RBAC/monitoring migrations, protected Admin routes, safe projections, execution and synchronization monitoring, retention, role/status/session revocation, system categories, rates, atomic audit rollback, hierarchy and concurrent SUPER_ADMIN protection',
   );
 } catch (error) {
   console.error(`FAIL during ${stage}: ${error.message}`);

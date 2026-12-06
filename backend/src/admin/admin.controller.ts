@@ -19,6 +19,7 @@ import { AdminGuard } from '../common/guards/admin.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Permission, RequirePermissions } from '../common/security/permissions';
 import { AdminService } from './admin.service';
+import { AdminMonitoringService } from './admin-monitoring.service';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import {
   AdminReasonDto,
@@ -33,6 +34,8 @@ import {
   SystemCategoriesQueryDto,
   AdminRatesQueryDto,
   UpsertAdminRateDto,
+  MonitoringQueryDto,
+  RecurringMonitorQueryDto,
 } from './dto/admin.dto';
 
 const AdminEndpoint = (permission: Permission) =>
@@ -47,6 +50,7 @@ export class AdminController {
   constructor(
     private readonly admin: AdminService,
     private readonly rates: ExchangeRatesService,
+    private readonly monitoring: AdminMonitoringService,
   ) {}
 
   @Get('me')
@@ -71,6 +75,30 @@ export class AdminController {
   @AdminEndpoint(Permission.UsersRead)
   users(@Query() query: UsersQueryDto) {
     return this.admin.users(query);
+  }
+
+  @Get('monitoring')
+  @AdminEndpoint(Permission.MonitoringRead)
+  monitoringSummary(@Query() query: MonitoringQueryDto) {
+    return this.monitoring.summary(query);
+  }
+
+  @Get('monitoring/runs')
+  @AdminEndpoint(Permission.MonitoringRead)
+  monitoringRuns(@Query() query: MonitoringQueryDto) {
+    return this.monitoring.runs(query);
+  }
+
+  @Get('monitoring/recurring')
+  @AdminEndpoint(Permission.MonitoringRead)
+  monitoringRecurring(@Query() query: RecurringMonitorQueryDto) {
+    return this.monitoring.recurring(query);
+  }
+
+  @Get('monitoring/deliveries')
+  @AdminEndpoint(Permission.MonitoringRead)
+  monitoringDeliveries(@Query() query: MonitoringQueryDto) {
+    return this.monitoring.deliveries(query);
   }
 
   @Get('users/:id')

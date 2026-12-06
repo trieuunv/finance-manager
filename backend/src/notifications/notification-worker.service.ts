@@ -3,17 +3,20 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { NotificationsService } from './notifications.service';
 import { PushService } from './push.service';
 import { categoryEnabled, localNotificationId } from './notification-planner';
+import { MonitoringService, RunMetrics } from '../monitoring/monitoring.service';
 
 @Injectable()
 export class NotificationWorker {
   private running = false;
   private readonly logger = new Logger(NotificationWorker.name);
-  constructor(private notifications: NotificationsService, private push: PushService) {}
+  constructor(private notifications: NotificationsService, private push: PushService, private monitoring: MonitoringService) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
   async tick(now = new Date()) {
     if (this.running) return;
     this.running = true;
+    const runId = await this.monitoring.start('NOTIFICATIONS');
+    const metrics: RunMetrics = { processed: 0, skipped: 0, failed: 0 };
     try {
       // An ambiguous in-flight provider request is never retried: its OS notification might already exist.
       await this.notifications.prisma.notificationDelivery.updateMany({ where: { status: 'SENDING', attemptedAt: { lt: new Date(now.getTime() - 5 * 60000) } }, data: { status: 'UNKNOWN' } });
@@ -21,12 +24,23 @@ export class NotificationWorker {
       do {
         const users = await this.notifications.prisma.user.findMany({ select: { id: true }, orderBy: { id: 'asc' }, take: 100, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
         for (const user of users) {
-          try { await this.processUser(user.id, now); }
-          catch { this.logger.warn('Không thể đồng bộ một lượt thông báo; sẽ thử lại.'); }
+          try { await this.processUser(user.id, now); metrics.processed++; }
+          catch {
+            metrics.failed++;
+            metrics.errorCode = 'NOTIFICATION_SYNC_FAILED';
+            this.logger.warn('Không thể đồng bộ một lượt thông báo; sẽ thử lại.');
+          }
         }
         cursor = users.length === 100 ? users[users.length - 1].id : undefined;
       } while (cursor);
-    } finally { this.running = false; }
+    } catch (error) {
+      metrics.failed++;
+      metrics.errorCode = 'NOTIFICATION_SYNC_FAILED';
+      throw error;
+    } finally {
+      await this.monitoring.finish(runId, metrics);
+      this.running = false;
+    }
   }
 
   async processUser(userId: string, now = new Date()) {
