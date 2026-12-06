@@ -27,8 +27,12 @@ and ADMIN management of other administrative accounts are unavailable in the UI.
 Changes require a confirmation with a 3–500-character reason. Shared category roots
 can be created from the toolbar; use an active root's menu to create its children.
 Existing categories keep their type and parent. Rates support up to six localized
-decimal places; editing preserves the currency pair and effective date. Rate lists
-show at most 200 recent records, matching the existing API, with currency-pair filters.
+decimal places; editing preserves the currency pair and effective date. Administrative
+rate history is paginated, with currency-pair and inclusive effective-date range
+filters, so older records remain accessible beyond the legacy 200-record limit.
+Category and rate edits submit `expectedUpdatedAt`; a stale version returns 409
+without a write or audit event. The form requires reloading before another attempt.
+Restoring a category root keeps its children archived until explicitly restored.
 
 ### Account management and suspension
 
@@ -136,6 +140,8 @@ permissions return 403; unknown targets return 404; invalid input returns 400.
 | `GET /admin/categories` | Paginated shared categories; optional `search`, `type=EXPENSE\|INCOME`, `archived=true\|false`, `rootOnly=true\|false`; includes parent ID/name |
 | `POST /admin/categories` | `{name, type, parentId?, icon?, color?, reason}` |
 | `PATCH /admin/categories/:id` | `{name?, icon?, color?, isArchived?, reason}` |
+| `GET /admin/exchange-rates` | Paginated rate history; optional `from`, `to`, `startDate`, `endDate` (inclusive `YYYY-MM-DD`) |
+| `POST /admin/exchange-rates` | `{fromCurrency, toCurrency?, rate, effectiveDate?, reason, expectedUpdatedAt?}`; audited create/update by pair and date |
 | `GET /admin/audit-logs` | Paginated audit history; optional `actorId`, `targetType`, `targetId` |
 | `POST /exchange-rates` | Existing rate payload; now requires `rates:manage` and records an audit event |
 
@@ -146,6 +152,10 @@ Unknown fields and unsupported enum values are rejected. Account responses conta
 ID, name, email, role/status, verification/MFA booleans and timestamps; they exclude
 passwords, secrets, provider subjects, tokens, sessions and financial records.
 Administrative responses use `Cache-Control: no-store`.
+Rate currency codes are normalized to uppercase and must be three letters. Rates
+must be positive, from 0.000001 through 999999999999, with at most six decimal
+places. Invalid calendar dates and reversed date ranges return 400. Category
+updates also accept optional `expectedUpdatedAt` for stale-write protection.
 
 Suspending/reactivating an account or changing its role increments its session
 version, revokes device sessions, removes pending MFA challenges, and disables
@@ -166,8 +176,9 @@ category ownership protections.
 Role/status changes, forced logout, system-category changes, bootstrap and global
 rate writes create audit events atomically with their changes. If audit storage
 fails, the write and session invalidation roll back. No-op role/status updates do
-not create events. Rate writes use the fixed reason `Update global exchange rate`
-to preserve the existing endpoint payload.
+not create events. Administrative rate writes require an operator-provided reason.
+The legacy `POST /exchange-rates` endpoint retains its payload and uses the fixed
+reason `Update global exchange rate` for compatibility.
 
 Audit rows record actor ID/role, action, target type/ID, reason, bounded before/after
 values and timestamp. Profile edits store only the changed field name. No API allows editing/deleting these events. They have no
@@ -217,6 +228,9 @@ migration over a pre-feature baseline. It exercises every protected route, role
 claims, profile/registration injection, response privacy, bootstrap, session
 revocation, suspensions, system category hierarchy, rate writes, audit rollback,
 simultaneous SUPER_ADMIN demotions, and audit retention after account deletion.
+Rate-history coverage includes pagination past 200 records, inclusive date bounds,
+invalid rates and currencies, operator reasons, stale writes and audit rollback.
+Category coverage includes stale edits and explicit parent/child restoration.
 The application database is untouched.
 
 Frontend validation: `flutter analyze --no-pub --no-fatal-infos` and `flutter test
