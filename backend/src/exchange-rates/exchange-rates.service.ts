@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpsertExchangeRateDto } from './dto/upsert-exchange-rate.dto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
@@ -47,7 +51,11 @@ const toDay = (d: Date) =>
 export class ExchangeRatesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async upsert(dto: UpsertExchangeRateDto, actor: AuthUser) {
+  async upsert(
+    dto: UpsertExchangeRateDto,
+    actor: AuthUser,
+    options: { reason?: string; expectedUpdatedAt?: string } = {},
+  ) {
     const fromCurrency = dto.fromCurrency.toUpperCase();
     const toCurrency = (dto.toCurrency || 'VND').toUpperCase();
     if (fromCurrency === toCurrency) {
@@ -66,6 +74,16 @@ export class ExchangeRatesService {
         const before = await tx.exchangeRate.findUnique({
           where: { fromCurrency_toCurrency_effectiveDate: key },
         });
+        if (
+          options.expectedUpdatedAt &&
+          (!before ||
+            before.updatedAt.getTime() !==
+              new Date(options.expectedUpdatedAt).getTime())
+        ) {
+          throw new ConflictException(
+            'Tỷ giá đã thay đổi. Vui lòng tải lại dữ liệu.',
+          );
+        }
         const row = await tx.exchangeRate.upsert({
           where: {
             fromCurrency_toCurrency_effectiveDate: {
@@ -84,7 +102,7 @@ export class ExchangeRatesService {
           'EXCHANGE_RATE_UPDATED',
           'EXCHANGE_RATE',
           row.id,
-          'Update global exchange rate',
+          options.reason ?? 'Update global exchange rate',
           before ? { rate: Number(before.rate) } : undefined,
           {
             fromCurrency,

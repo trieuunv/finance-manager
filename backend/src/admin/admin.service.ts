@@ -25,6 +25,7 @@ import {
   UsersQueryDto,
   SystemCategoriesQueryDto,
   UpdateAdminUserDto,
+  AdminRatesQueryDto,
 } from './dto/admin.dto';
 
 export const adminUserSelect = {
@@ -486,6 +487,39 @@ export class AdminService {
     return this.page(data, total, query);
   }
 
+  async exchangeRates(query: AdminRatesQueryDto) {
+    if (query.startDate && query.endDate && query.startDate > query.endDate) {
+      throw new BadRequestException(
+        'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc',
+      );
+    }
+    const where: Prisma.ExchangeRateWhereInput = {
+      fromCurrency: query.from,
+      toCurrency: query.to,
+      effectiveDate: {
+        gte: query.startDate ? new Date(query.startDate) : undefined,
+        lte: query.endDate ? new Date(query.endDate) : undefined,
+      },
+    };
+    const [rows, total] = await this.prisma.$transaction(
+      [
+        this.prisma.exchangeRate.findMany({
+          where,
+          orderBy: [{ effectiveDate: 'desc' }, { id: 'asc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+        }),
+        this.prisma.exchangeRate.count({ where }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
+    return this.page(
+      rows.map((row) => ({ ...row, rate: Number(row.rate) })),
+      total,
+      query,
+    );
+  }
+
   async categories(query: SystemCategoriesQueryDto) {
     const where: Prisma.CategoryWhereInput = {
       userId: null,
@@ -565,7 +599,15 @@ export class AdminService {
         });
         if (!before)
           throw new NotFoundException('Danh mục hệ thống không tồn tại');
-        const { reason, ...changes } = dto;
+        const { reason, expectedUpdatedAt, ...changes } = dto;
+        if (
+          expectedUpdatedAt &&
+          before.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()
+        ) {
+          throw new ConflictException(
+            'Danh mục đã thay đổi. Vui lòng tải lại dữ liệu.',
+          );
+        }
         if (!Object.values(changes).some((value) => value !== undefined))
           throw new BadRequestException('Cần ít nhất một thay đổi danh mục');
         if (dto.isArchived === false && before.parentId) {

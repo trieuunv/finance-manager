@@ -198,6 +198,16 @@ try {
     ],
     ['admin/audit-logs'],
     ['admin/categories'],
+    ['admin/exchange-rates'],
+    [
+      'admin/exchange-rates',
+      {
+        fromCurrency: 'USD',
+        toCurrency: 'VND',
+        rate: 25000,
+        reason: 'Denied probe',
+      },
+    ],
     [
       `admin/users/${ordinary.user.id}/role`,
       { role: 'ADMIN', reason: 'Denied probe' },
@@ -859,12 +869,235 @@ try {
   });
   assert.equal(rate.data.rate, 25000);
 
+  stage = 'paginated rate history, validation, audit reasons and stale edits';
+  const ratePayload = {
+    fromCurrency: ' usd ',
+    toCurrency: 'vnd',
+    rate: 25123.123456,
+    effectiveDate: '2026-12-05',
+    reason: 'Reviewed bank quote',
+    expectedUpdatedAt: rate.data.updatedAt,
+  };
+  const editedRate = (await ok('admin/exchange-rates', admin, ratePayload))
+    .data;
+  assert.equal(editedRate.id, rate.data.id);
+  assert.equal(editedRate.rate, ratePayload.rate);
+  const auditCount = await database.adminAuditLog.count();
+  const staleRate = await call('admin/exchange-rates', admin, {
+    ...ratePayload,
+    expectedUpdatedAt: '2000-01-01T00:00:00Z',
+    rate: 1,
+  });
+  assert.equal(staleRate.status, 409);
+  assert.equal(
+    (
+      await database.exchangeRate.findUnique({ where: { id: editedRate.id } })
+    ).rate.toNumber(),
+    ratePayload.rate,
+  );
+  const rateLogs = await ok(
+    `admin/audit-logs?targetType=EXCHANGE_RATE&targetId=${editedRate.id}`,
+    admin,
+  );
+  assert.ok(rateLogs.data.some((log) => log.reason === 'Reviewed bank quote'));
+  for (const invalid of [
+    { reason: ' ' },
+    { reason: null },
+    { rate: 0 },
+    { rate: -1 },
+    { rate: 0.1234567 },
+    { rate: 1e12 },
+    { fromCurrency: '123' },
+    { toCurrency: 'US$' },
+    { toCurrency: 'USD' },
+    { effectiveDate: '2026-02-30' },
+    { expectedUpdatedAt: null },
+  ]) {
+    assert.equal(
+      (
+        await call('admin/exchange-rates', admin, {
+          ...ratePayload,
+          ...invalid,
+        })
+      ).status,
+      400,
+      JSON.stringify(invalid),
+    );
+  }
+  assert.equal(await database.adminAuditLog.count(), auditCount);
+  await database.exchangeRate.createMany({
+    data: Array.from({ length: 205 }, (_, index) => ({
+      fromCurrency: 'AUD',
+      toCurrency: 'VND',
+      rate: 16000 + index,
+      effectiveDate: new Date(Date.UTC(2025, 0, index + 1)),
+    })),
+  });
+  const history = await call(
+    'admin/exchange-rates?from=aud&to=vnd&page=3&limit=100',
+    admin,
+  );
+  assert.equal(history.cacheControl, 'no-store');
+  assert.equal(history.data.meta.total, 205);
+  assert.equal(history.data.data.length, 5);
+  assert.equal(
+    history.data.data.at(-1).effectiveDate.slice(0, 10),
+    '2025-01-01',
+  );
+  const dateBoundary = await ok(
+    'admin/exchange-rates?from=AUD&startDate=2025-01-01&endDate=2025-01-01',
+    admin,
+  );
+  assert.equal(dateBoundary.data.length, 1);
+  assert.equal(dateBoundary.data[0].rate, 16000);
+  for (const query of [
+    'page=0',
+    'limit=101',
+    'from=123',
+    'startDate=2026-02-30',
+    'startDate=2026-12-06&endDate=2026-12-05',
+    'unknown=1',
+  ]) {
+    assert.equal(
+      (await call(`admin/exchange-rates?${query}`, admin)).status,
+      400,
+      query,
+    );
+  }
+
+  stage =
+    'admin rate updates preserve dated direct, inverse and VND-pivot quotes';
+  await ok('admin/exchange-rates', admin, {
+    fromCurrency: 'USD',
+    toCurrency: 'VND',
+    rate: 100000,
+    effectiveDate: '2027-01-01',
+    reason: 'Future quote must not affect historical conversions',
+  });
+  const directQuote = await ok(
+    'exchange-rates/convert?amount=2&from=USD&to=VND&date=2026-12-05',
+    member,
+  );
+  assert.equal(directQuote.data.result, Math.round(2 * editedRate.rate));
+  assert.equal(directQuote.data.rate, editedRate.rate);
+  assert.equal(directQuote.data.effectiveDate.slice(0, 10), '2026-12-05');
+  const inverseQuote = await ok(
+    `exchange-rates/convert?amount=${editedRate.rate}&from=VND&to=USD&date=2026-12-05`,
+    member,
+  );
+  assert.equal(inverseQuote.data.result, 1);
+  const crossQuote = await ok(
+    'exchange-rates/convert?amount=10&from=USD&to=AUD&date=2026-12-05',
+    member,
+  );
+  assert.equal(
+    crossQuote.data.result,
+    Number(((10 * editedRate.rate) / 16204).toFixed(2)),
+  );
+  assert.equal(crossQuote.data.effectiveDate.slice(0, 10), '2025-07-24');
+  const unavailableQuote = await ok(
+    'exchange-rates/convert?amount=2&from=USD&to=VND&date=2026-12-04',
+    member,
+  );
+  assert.equal(unavailableQuote.data.result, null);
+
+  const archivedParent = await database.category.findUnique({
+    where: { id: parent.id },
+  });
+  assert.equal(
+    (
+      await call(
+        `admin/categories/${parent.id}`,
+        admin,
+        {
+          name: 'Stale name',
+          reason: 'Stale edit',
+          expectedUpdatedAt: parent.updatedAt,
+        },
+        'PATCH',
+      )
+    ).status,
+    409,
+  );
+  assert.equal(
+    (await database.category.findUnique({ where: { id: parent.id } })).name,
+    'Transport',
+  );
+  await ok(
+    `admin/categories/${parent.id}`,
+    admin,
+    {
+      isArchived: false,
+      reason: 'Restore root',
+      expectedUpdatedAt: archivedParent.updatedAt.toISOString(),
+    },
+    'PATCH',
+  );
+  assert.equal(
+    (await database.category.findUnique({ where: { id: child.id } }))
+      .isArchived,
+    true,
+  );
+  const archivedChild = await database.category.findUnique({
+    where: { id: child.id },
+  });
+  await ok(
+    `admin/categories/${child.id}`,
+    admin,
+    {
+      isArchived: false,
+      reason: 'Restore child',
+      expectedUpdatedAt: archivedChild.updatedAt.toISOString(),
+    },
+    'PATCH',
+  );
+  assert.equal(
+    (await database.category.findUnique({ where: { id: child.id } }))
+      .isArchived,
+    false,
+  );
+
   stage = 'atomic audit rollback, safe logs and privileged account deletion';
   await database.$executeRawUnsafe(
     `ALTER TABLE admin_audit_logs ADD CONSTRAINT admin_test_audit_failure CHECK (reason <> 'force rollback')`,
   );
   const beforeRollback = (await ok(`admin/users/${member.user.id}`, admin))
     .data;
+  assert.equal(
+    (
+      await call('admin/exchange-rates', admin, {
+        ...ratePayload,
+        expectedUpdatedAt: editedRate.updatedAt,
+        rate: 1,
+        reason: 'force rollback',
+      })
+    ).status,
+    500,
+  );
+  assert.equal(
+    (
+      await database.exchangeRate.findUnique({ where: { id: editedRate.id } })
+    ).rate.toNumber(),
+    editedRate.rate,
+  );
+  assert.equal(
+    (
+      await call(
+        `admin/categories/${parent.id}`,
+        admin,
+        {
+          name: 'Rollback category',
+          reason: 'force rollback',
+        },
+        'PATCH',
+      )
+    ).status,
+    500,
+  );
+  assert.equal(
+    (await database.category.findUnique({ where: { id: parent.id } })).name,
+    'Transport',
+  );
   assert.equal(
     (
       await call(

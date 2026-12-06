@@ -78,6 +78,7 @@ class PortalFixture {
       'type': 'EXPENSE',
       'parentId': null,
       'isArchived': false,
+      'updatedAt': '2026-12-05T08:00:00Z',
     },
     {
       'id': 'child',
@@ -89,6 +90,17 @@ class PortalFixture {
       'parentId': 'root',
       'parent': {'id': 'root', 'name': 'Food template'},
       'isArchived': false,
+      'updatedAt': '2026-12-05T08:00:00Z',
+    },
+  ];
+  final rates = <Map<String, dynamic>>[
+    {
+      'id': 'rate',
+      'fromCurrency': 'USD',
+      'toCurrency': 'VND',
+      'rate': 25000.123456,
+      'effectiveDate': '2026-12-05',
+      'updatedAt': '2026-12-05T08:00:00Z',
     },
   ];
   final events = <Map<String, dynamic>>[
@@ -270,6 +282,11 @@ class PortalFixture {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       writes.add({'path': path, ...body});
       if (uncertain) throw http.ClientException('fixture offline');
+      if (conflict) {
+        return response({
+          'message': 'Danh mục đã thay đổi. Vui lòng tải lại dữ liệu.',
+        }, 409);
+      }
       if (request.method == 'POST') {
         categories.add({
           'id': 'new',
@@ -306,25 +323,43 @@ class PortalFixture {
         ),
       );
     }
-    if (path == 'exchange-rates') {
+    if (path == 'admin/exchange-rates') {
       if (request.method == 'POST') {
         writes.add({
           'path': path,
           ...jsonDecode(request.body) as Map<String, dynamic>,
         });
+        if (uncertain) throw http.ClientException('fixture offline');
+        if (conflict) {
+          return response({
+            'message': 'Tỷ giá đã thay đổi. Vui lòng tải lại dữ liệu.',
+          }, 409);
+        }
         return response({'success': true});
       }
-      return response({
-        'data': [
-          {
-            'id': 'rate',
-            'fromCurrency': 'USD',
-            'toCurrency': 'VND',
-            'rate': 25000.123456,
-            'effectiveDate': '2026-12-05',
-          },
-        ],
-      });
+      return response(
+        page(
+          rates
+              .where(
+                (row) =>
+                    (query['from'] == null ||
+                        row['fromCurrency'] == query['from']) &&
+                    (query['to'] == null || row['toCurrency'] == query['to']) &&
+                    (query['startDate'] == null ||
+                        (row['effectiveDate'] as String).compareTo(
+                              query['startDate']!,
+                            ) >=
+                            0) &&
+                    (query['endDate'] == null ||
+                        (row['effectiveDate'] as String).compareTo(
+                              query['endDate']!,
+                            ) <=
+                            0),
+              )
+              .toList(),
+          request,
+        ),
+      );
     }
     if (path == 'reports/summary') {
       return response({
@@ -976,15 +1011,208 @@ void main() {
         find.widgetWithText(TextFormField, 'Exchange rates'),
         '0.123456',
       );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Reviewed conversion rate',
+      );
       await tester.tap(find.text('Confirm'));
       await loaded(tester);
       expect(fixture.writes.last, containsPair('rate', .123456));
+      expect(
+        fixture.writes.last,
+        containsPair('reason', 'Reviewed conversion rate'),
+      );
+      expect(fixture.writes.last, containsPair('path', 'admin/exchange-rates'));
       await section(tester, 'Admin audit log');
       await tester.tap(find.text('Account role changed'));
       await tester.pumpAndSettle();
       expect(find.text('Reason: Approved access review'), findsOneWidget);
       expect(find.text('Before'), findsOneWidget);
       expect(find.text('After'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'rate edits preserve the pair and date, validate precision, and lock stale writes',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Exchange rates');
+      await tester.tap(find.text('Edit exchange rate'));
+      await tester.pumpAndSettle();
+      for (final field in tester.widgetList<DropdownButtonFormField<String>>(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(DropdownButtonFormField<String>),
+        ),
+      )) {
+        expect(field.onChanged, isNull);
+      }
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Exchange rates'),
+        '1.1234567',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Reviewed quote',
+      );
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(fixture.writes, isEmpty);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Exchange rates'),
+        '25001.123456',
+      );
+      fixture.conflict = true;
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(fixture.writes.single, containsPair('fromCurrency', 'USD'));
+      expect(fixture.writes.single, containsPair('toCurrency', 'VND'));
+      expect(
+        fixture.writes.single,
+        containsPair('effectiveDate', '2026-12-05'),
+      );
+      expect(
+        fixture.writes.single,
+        containsPair('expectedUpdatedAt', '2026-12-05T08:00:00.000Z'),
+      );
+      expect(
+        find.text('The exchange rate has changed. Please reload the data.'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.widgetWithText(TextFormField, 'Exchange rates'),
+            )
+            .enabled,
+        false,
+      );
+      await tester.tap(find.text('Reload data'));
+      await loaded(tester);
+      expect(fixture.writes, hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'rate history paginates beyond 200 rows and currency filters reset the page',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      fixture.rates.addAll(
+        List.generate(
+          204,
+          (index) => {
+            ...fixture.rates.first,
+            'id': 'history-$index',
+            'fromCurrency': 'EUR',
+          },
+        ),
+      );
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Exchange rates');
+      expect(find.text('205 records · Page 1/11'), findsOneWidget);
+      await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Next'));
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Next'));
+      await loaded(tester);
+      expect(
+        fixture.calls
+            .lastWhere((r) => r.url.path.endsWith('/admin/exchange-rates'))
+            .url
+            .queryParameters['page'],
+        '2',
+      );
+      final source = find.widgetWithText(
+        DropdownButtonFormField<String>,
+        'Source currency',
+      );
+      await tester.ensureVisible(source);
+      await tester.tap(source);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('USD').last);
+      await loaded(tester);
+      final query = fixture.calls
+          .lastWhere((r) => r.url.path.endsWith('/admin/exchange-rates'))
+          .url
+          .queryParameters;
+      expect(query['page'], '1');
+      expect(query['from'], 'USD');
+      expect(find.text('1 records · Page 1/1'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'system category menus create children, edit presentation and archive or restore with versions',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'System categories');
+      await tester.tap(find.byTooltip('Actions for Food template'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create subcategory'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Category name'),
+        'Lunch template',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Extend taxonomy',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(fixture.writes.last, containsPair('parentId', 'root'));
+      expect(fixture.writes.last, containsPair('type', 'EXPENSE'));
+      await tester.tap(find.byTooltip('Actions for Food template'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit system category'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Category name'),
+        'Food revised',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Clarify category',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(
+        fixture.writes.last,
+        containsPair('expectedUpdatedAt', '2026-12-05T08:00:00.000Z'),
+      );
+      expect(fixture.writes.last.containsKey('type'), false);
+      for (final action in ['Archive category', 'Restore category']) {
+        await tester.tap(find.byTooltip('Actions for Food revised'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Reason for change'),
+          'Taxonomy review',
+        );
+        await tester.tap(find.text('Confirm'));
+        await loaded(tester);
+        expect(
+          fixture.writes.last,
+          containsPair('isArchived', action == 'Archive category'),
+        );
+        expect(
+          fixture.writes.last,
+          containsPair('expectedUpdatedAt', '2026-12-05T08:00:00.000Z'),
+        );
+      }
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

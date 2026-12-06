@@ -67,7 +67,9 @@ class AdminApiService {
       );
     }
     if (method != 'GET' &&
-        (path.startsWith('admin/categories') || path == 'exchange-rates')) {
+        (path.startsWith('admin/categories') ||
+            path == 'admin/exchange-rates' ||
+            path == 'exchange-rates')) {
       FinanceChanges.publish();
     }
     return json;
@@ -150,12 +152,23 @@ class AdminApiService {
     ),
     AdminAuditEntry.fromJson,
   );
-  static Future<List<AdminRate>> rates({String? from, String? to}) async =>
-      ((await request(
-                'exchange-rates',
-                query: {'from': from, 'to': to},
-              ))['data']
-              as List)
-          .map((row) => AdminRate.fromJson(row as Map<String, dynamic>))
-          .toList();
+  static Future<AdminPage<AdminRate>> rates({
+    int page = 1,
+    String? from,
+    String? to,
+    String? startDate,
+    String? endDate,
+  }) async => AdminPage.fromJson(
+    await request(
+      'admin/exchange-rates',
+      query: {
+        'page': '$page',
+        'from': from,
+        'to': to,
+        'startDate': startDate,
+        'endDate': endDate,
+      },
+    ),
+    AdminRate.fromJson,
+  );
 }
