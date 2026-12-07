@@ -58,6 +58,7 @@ export class TagsService {
 
   async create(userId: string, dto: CreateTagDto) {
     const tagName = dto.name.trim();
+    if (!tagName) throw new BadRequestException('Tên nhãn không được để trống');
 
     const existing = await this.prisma.tag.findFirst({
       where: {
@@ -87,8 +88,11 @@ export class TagsService {
   async update(userId: string, id: string, dto: UpdateTagDto) {
     await this.findOne(userId, id);
 
-    if (dto.name) {
-      const tagName = dto.name.trim();
+    const tagName = dto.name?.trim();
+    if (dto.name !== undefined && !tagName) {
+      throw new BadRequestException('Tên nhãn không được để trống');
+    }
+    if (tagName) {
       const existing = await this.prisma.tag.findFirst({
         where: {
           userId,
@@ -105,7 +109,7 @@ export class TagsService {
     const updated = await this.prisma.tag.update({
       where: { id },
       data: {
-        name: dto.name ? dto.name.trim() : undefined,
+        name: tagName,
         color: dto.color,
       },
     });
