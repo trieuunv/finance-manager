@@ -1,4 +1,4 @@
-import { IsDateString, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsDateString, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 
 export class UpdateTransactionDto {
   @IsString()
@@ -34,4 +34,11 @@ export class UpdateTransactionDto {
   @IsString()
   @IsOptional()
   note?: string;
+
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(20)
+  @IsUUID('4', { each: true })
+  @IsOptional()
+  tagIds?: string[];
 }
