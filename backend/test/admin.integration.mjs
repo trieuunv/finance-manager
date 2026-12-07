@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { verifyRequests } from './requests.cases.mjs';
 const require = createRequire(import.meta.url);
 try {
   process.loadEnvFile('.env');
@@ -54,6 +55,8 @@ try {
   await master.$executeRawUnsafe(`CREATE DATABASE "${databaseName}"`);
   created = true;
   const baseline = (await readFile('prisma/schema.prisma', 'utf8'))
+    .replace(/model ServiceRequest \{[\s\S]*?^\}/m, '')
+    .replace(/^\s*serviceRequests\s+ServiceRequest\[\].*$/m, '')
     .replace(/model OperationalRun \{[\s\S]*?^\}/m, '')
     .replace(/model AdminAuditLog \{[\s\S]*?^\}/m, '')
     .replace(/enum UserRole \{[\s\S]*?^\}/m, '')
@@ -80,6 +83,14 @@ try {
     'prisma/schema.prisma',
     '--file',
     'prisma/migrations/20261206000000_operational_monitoring/migration.sql',
+  ]);
+  prismaCommand([
+    'db',
+    'execute',
+    '--schema',
+    'prisma/schema.prisma',
+    '--file',
+    'prisma/migrations/20261207000000_service_requests/migration.sql',
   ]);
   const migrated = await database.user.findUnique({
     where: { id: 'legacy-admin-candidate' },
@@ -822,6 +833,17 @@ try {
     'admin/monitoring/deliveries',
   ])
     assert.equal((await call(path, admin)).status, 200);
+  stage = 'support and personal-data requests';
+  await verifyRequests({
+    call,
+    ok,
+    register,
+    database,
+    ordinary,
+    admin,
+    superAdmin,
+    password,
+  });
   stage = 'account profile management and stale-write protection';
   const accountPath = `admin/users/${ordinary.user.id}`;
   const originalProfile = (await ok(accountPath, admin)).data;

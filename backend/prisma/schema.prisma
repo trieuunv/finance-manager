@@ -11,6 +11,29 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model ServiceRequest {
+  id              String    @id @default(uuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientRequestId String
+  type            String
+  subject         String    @db.VarChar(150)
+  description     String    @db.VarChar(5000)
+  status          String    @default("OPEN")
+  response        String?   @db.VarChar(5000)
+  assignedToId    String?
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  closedAt        DateTime?
+
+  @@unique([userId, clientRequestId])
+  @@index([userId, createdAt])
+  @@index([status, type, createdAt])
+  @@index([assignedToId, createdAt])
+  @@map("service_requests")
+}
+
 enum WalletType {
   CASH
   BANK
@@ -101,6 +124,7 @@ model User {
   updatedAt             DateTime               @updatedAt
 
   wallets               Wallet[]
+  serviceRequests       ServiceRequest[]
   categories            Category[]
   transactions          Transaction[]
   savedSearches         SavedSearch[]

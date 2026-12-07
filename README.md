@@ -104,7 +104,12 @@ See [user experience and rollout](documents/user-experience.md) for API behavior
 The platform provides database-backed USER/ADMIN/SUPER_ADMIN roles, protected
 administration APIs, and a Flutter management portal. Eligible administrators can
 open **Home → Options → Management portal** to view operational metrics and manage
-accounts, system categories, exchange rates, and audit history. See
+accounts, system categories, exchange rates, and audit history.
+
+Users can submit and track support and personal-data requests from **Home → Options
+→ My requests**. Administrators triage, assign and respond to them in the portal's
+**Support and personal data** section. Apply migration
+`20261207000000_service_requests` before enabling this version. See
 [Admin platform](documents/admin-platform.md) for permissions, endpoints, migration,
 and explicit initial-administrator bootstrap.
 

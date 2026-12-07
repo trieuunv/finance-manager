@@ -137,7 +137,7 @@ export class AuditQueryDto extends PageDto {
   @Length(1, 100)
   actorId?: string;
   @IsOptional()
-  @IsIn(['USER', 'CATEGORY', 'EXCHANGE_RATE'])
+  @IsIn(['USER', 'CATEGORY', 'EXCHANGE_RATE', 'SERVICE_REQUEST'])
   targetType?: string;
   @IsOptional()
   @IsString()

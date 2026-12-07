@@ -66,6 +66,7 @@ class _AdminAuditState extends State<AdminAudit> {
                     'USER': 'Tài khoản',
                     'CATEGORY': 'Danh mục hệ thống',
                     'EXCHANGE_RATE': 'Tỷ giá',
+                    'SERVICE_REQUEST': 'Yêu cầu hỗ trợ và dữ liệu',
                   }.entries.map(
                     (entry) => DropdownMenuItem(
                       value: entry.key,

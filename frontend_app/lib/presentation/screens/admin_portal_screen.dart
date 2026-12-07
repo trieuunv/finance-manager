@@ -16,6 +16,7 @@ import '../admin/admin_rates.dart';
 import '../admin/admin_audit.dart';
 import '../admin/admin_monitoring.dart';
 import '../admin/admin_widgets.dart';
+import '../requests/requests_panel.dart';
 import '../widgets/load_error.dart';
 
 class AdminPortalScreen extends StatefulWidget {
@@ -137,6 +138,8 @@ class _AdminPortalScreenState extends State<AdminPortalScreen>
       ('overview', Icons.space_dashboard_outlined, 'Tổng quan vận hành'),
     if (identity.can('users:read'))
       ('users', Icons.people_outline, 'Tài khoản'),
+    if (identity.can('requests:read'))
+      ('requests', Icons.support_agent, 'Hỗ trợ và dữ liệu cá nhân'),
     if (identity.can('monitoring:read'))
       ('monitoring', Icons.monitor_heart_outlined, 'Giám sát hệ thống'),
     if (identity.can('categories:read'))
@@ -156,6 +159,12 @@ class _AdminPortalScreenState extends State<AdminPortalScreen>
   }
 
   Widget _page(String section, AdminIdentity identity) => switch (section) {
+    'requests' => RequestsPanel(
+      identity: identity,
+      revision: _revision,
+      onAccessError: _accessError,
+      onChanged: _changed,
+    ),
     'monitoring' => AdminMonitoring(
       revision: _revision,
       onAccessError: _accessError,
