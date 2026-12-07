@@ -467,16 +467,38 @@ export class AdminService {
   }
 
   async audit(query: AuditQueryDto) {
+    if (query.startDate && query.endDate && query.startDate > query.endDate) {
+      throw new BadRequestException(
+        'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc',
+      );
+    }
+    // Calendar-day filters use UTC; an exclusive next-day bound includes every
+    // event on the end date, even when timestamps have sub-second precision.
+    const until = query.endDate
+      ? new Date(`${query.endDate}T00:00:00Z`)
+      : undefined;
+    if (until) until.setUTCDate(until.getUTCDate() + 1);
     const where: Prisma.AdminAuditLogWhereInput = {
       actorId: query.actorId,
+      actorRole: query.actorRole,
+      action: query.action,
       targetType: query.targetType,
       targetId: query.targetId,
+      createdAt: {
+        gte: query.startDate
+          ? new Date(`${query.startDate}T00:00:00Z`)
+          : undefined,
+        lt: until,
+      },
     };
     const [data, total] = await this.prisma.$transaction(
       [
         this.prisma.adminAuditLog.findMany({
           where,
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          orderBy: [
+            { createdAt: query.sort === 'oldest' ? 'asc' : 'desc' },
+            { id: query.sort === 'oldest' ? 'asc' : 'desc' },
+          ],
           skip: (query.page - 1) * query.limit,
           take: query.limit,
         }),
@@ -581,7 +603,14 @@ export class AdminService {
           data.id,
           dto.reason,
           undefined,
-          { name: data.name, type: data.type, parentId: data.parentId },
+          {
+            name: data.name,
+            type: data.type,
+            parentId: data.parentId,
+            icon: data.icon,
+            color: data.color,
+            isArchived: data.isArchived,
+          },
         );
         return { success: true, data };
       },
@@ -618,15 +647,33 @@ export class AdminService {
             throw new BadRequestException('Cần khôi phục danh mục cha trước');
         }
         const data = await tx.category.update({ where: { id }, data: changes });
-        const archivedChildren =
+        const children =
           dto.isArchived === true
-            ? (
-                await tx.category.updateMany({
-                  where: { parentId: id, userId: null, isArchived: false },
-                  data: { isArchived: true },
-                })
-              ).count
-            : 0;
+            ? await tx.category.findMany({
+                where: { parentId: id, userId: null, isArchived: false },
+                select: { id: true },
+              })
+            : [];
+        const archivedChildren = children.length;
+        if (children.length) {
+          await tx.category.updateMany({
+            where: { id: { in: children.map((child) => child.id) } },
+            data: { isArchived: true },
+          });
+          // A child history must explain changes caused by archiving its parent.
+          for (const child of children) {
+            await auditAdmin(
+              tx,
+              actor,
+              'SYSTEM_CATEGORY_UPDATED',
+              'CATEGORY',
+              child.id,
+              reason,
+              { isArchived: false },
+              { isArchived: true, sourceCategoryId: id },
+            );
+          }
+        }
         await auditAdmin(
           tx,
           actor,

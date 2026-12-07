@@ -56,6 +56,9 @@ jobs:
       - name: Run Security Integration Tests
         run: npm run test:security:integration
 
+      - name: Run Admin Integration Tests
+        run: npm run test:admin:integration
+
   frontend-test:
     name: Frontend Analyze & Tests
     runs-on: ubuntu-latest

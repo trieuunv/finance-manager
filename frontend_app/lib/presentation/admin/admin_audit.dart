@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/localization/app_strings.dart';
 import '../../data/models/admin_models.dart';
@@ -20,7 +21,9 @@ class AdminAudit extends StatefulWidget {
 
 class _AdminAuditState extends State<AdminAudit> {
   final _target = TextEditingController(), _actor = TextEditingController();
-  String? _targetType;
+  String? _targetType, _action, _actorRole;
+  String _sort = 'newest';
+  DateTimeRange? _dates;
   String _targetId = '', _actorId = '';
   int _page = 1;
   @override
@@ -35,6 +38,47 @@ class _AdminAuditState extends State<AdminAudit> {
     _targetId = _target.text.trim();
     _actorId = _actor.text.trim();
   });
+  Future<void> _pickDates() async {
+    final value = await showDateRangePicker(
+      context: context,
+      initialDateRange: _dates,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2200),
+    );
+    if (value != null && mounted) {
+      setState(() {
+        _dates = value;
+        _page = 1;
+      });
+    }
+  }
+
+  Widget _dropdown(
+    String label,
+    String? value,
+    Map<String, String> items,
+    void Function(String?) onChanged,
+  ) => SizedBox(
+    width: 260,
+    child: DropdownButtonFormField<String>(
+      key: ValueKey('$label:$value'),
+      initialValue: value,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: context.tr(label)),
+      items: items.entries
+          .map(
+            (entry) => DropdownMenuItem(
+              value: entry.key.isEmpty ? null : entry.key,
+              child: Text(context.tr(entry.value)),
+            ),
+          )
+          .toList(),
+      onChanged: (value) => setState(() {
+        onChanged(value);
+        _page = 1;
+      }),
+    ),
+  );
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     child: Column(
@@ -52,6 +96,7 @@ class _AdminAuditState extends State<AdminAudit> {
             SizedBox(
               width: 210,
               child: DropdownButtonFormField<String>(
+                key: ValueKey(_targetType),
                 initialValue: _targetType,
                 isExpanded: true,
                 decoration: InputDecoration(
@@ -104,6 +149,28 @@ class _AdminAuditState extends State<AdminAudit> {
                 ),
               ),
             ),
+            _dropdown('Hành động', _action, {
+              '': 'Tất cả hành động',
+              ...adminAuditActions,
+            }, (value) => _action = value),
+            _dropdown('Vai trò người thực hiện', _actorRole, {
+              '': 'Tất cả vai trò',
+              'ADMIN': 'ADMIN',
+              'SUPER_ADMIN': 'SUPER_ADMIN',
+            }, (value) => _actorRole = value),
+            _dropdown('Thứ tự sự kiện', _sort, {
+              'newest': 'Mới nhất trước',
+              'oldest': 'Cũ nhất trước',
+            }, (value) => _sort = value!),
+            OutlinedButton.icon(
+              onPressed: _pickDates,
+              icon: const Icon(Icons.date_range),
+              label: Text(
+                _dates == null
+                    ? context.tr('Khoảng ngày ghi nhận (UTC)')
+                    : '${context.date(_dates!.start)} – ${context.date(_dates!.end)} (UTC)',
+              ),
+            ),
             FilledButton.icon(
               onPressed: _filter,
               icon: const Icon(Icons.filter_list),
@@ -115,6 +182,10 @@ class _AdminAuditState extends State<AdminAudit> {
                 _target.clear();
                 setState(() {
                   _targetType = null;
+                  _action = null;
+                  _actorRole = null;
+                  _dates = null;
+                  _sort = 'newest';
                   _page = 1;
                   _targetId = '';
                   _actorId = '';
@@ -126,7 +197,8 @@ class _AdminAuditState extends State<AdminAudit> {
         ),
         const SizedBox(height: 20),
         AdminLoad<AdminPage<AdminAuditEntry>>(
-          queryKey: '$_page:$_targetType:$_targetId:$_actorId',
+          queryKey:
+              '$_page:$_targetType:$_targetId:$_actorId:$_action:$_actorRole:$_sort:$_dates',
           revision: widget.revision,
           onAccessError: widget.onAccessError,
           load: () => AdminApiService.audit(
@@ -134,89 +206,92 @@ class _AdminAuditState extends State<AdminAudit> {
             targetType: _targetType,
             targetId: _targetId,
             actorId: _actorId,
+            action: _action,
+            actorRole: _actorRole,
+            sort: _sort,
+            startDate: _dates == null
+                ? null
+                : DateFormat('yyyy-MM-dd').format(_dates!.start),
+            endDate: _dates == null
+                ? null
+                : DateFormat('yyyy-MM-dd').format(_dates!.end),
           ),
           builder: (data) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (data.items.isEmpty)
                 const AdminEmpty('Không tìm thấy hoạt động phù hợp.'),
-              for (final entry in data.items)
-                Card(
-                  elevation: 0,
-                  child: ExpansionTile(
-                    key: ValueKey(entry.id),
-                    title: Text(adminActionLabel(context, entry.action)),
-                    subtitle: Text(
-                      '${context.date(entry.createdAt, time: true)} · ${entry.actorRole}',
-                    ),
-                    childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                    children: [
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SelectableText(
-                              context.tr('Người thực hiện: {0}', [
-                                entry.actorId,
-                              ]),
-                            ),
-                            const SizedBox(height: 8),
-                            SelectableText(
-                              context.tr('Đối tượng: {0} · {1}', [
-                                entry.targetType,
-                                entry.targetId,
-                              ]),
-                            ),
-                            const SizedBox(height: 12),
-                            SelectableText(
-                              context.tr('Lý do: {0}', [entry.reason]),
-                            ),
-                            const SizedBox(height: 16),
-                            LayoutBuilder(
-                              builder: (context, box) {
-                                final before = _values(
-                                      context,
-                                      'Trước thay đổi',
-                                      entry.before,
-                                    ),
-                                    after = _values(
-                                      context,
-                                      'Sau thay đổi',
-                                      entry.after,
-                                    );
-                                return box.maxWidth >= 640
-                                    ? Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Expanded(child: before),
-                                          const SizedBox(width: 20),
-                                          Expanded(child: after),
-                                        ],
-                                      )
-                                    : Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          before,
-                                          const SizedBox(height: 16),
-                                          after,
-                                        ],
-                                      );
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              for (final entry in data.items) AdminAuditCard(entry: entry),
               AdminPagination(
                 page: data.page,
                 total: data.total,
                 totalPages: data.totalPages,
                 onPage: (value) => setState(() => _page = value),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class AdminAuditCard extends StatelessWidget {
+  final AdminAuditEntry entry;
+  const AdminAuditCard({super.key, required this.entry});
+  @override
+  Widget build(BuildContext context) => Card(
+    elevation: 0,
+    child: ExpansionTile(
+      key: ValueKey(entry.id),
+      title: Text(adminActionLabel(context, entry.action)),
+      subtitle: Text(
+        '${context.date(entry.createdAt, time: true)} · ${entry.actorRole}',
+      ),
+      childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(context.tr('ID sự kiện: {0}', [entry.id])),
+              const SizedBox(height: 8),
+              SelectableText(
+                context.tr('Người thực hiện: {0}', [entry.actorId]),
+              ),
+              const SizedBox(height: 8),
+              SelectableText(
+                context.tr('Đối tượng: {0} · {1}', [
+                  entry.targetType,
+                  entry.targetId,
+                ]),
+              ),
+              const SizedBox(height: 12),
+              SelectableText(context.tr('Lý do: {0}', [entry.reason])),
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final before = _values(
+                        context,
+                        'Trước thay đổi',
+                        entry.before,
+                      ),
+                      after = _values(context, 'Sau thay đổi', entry.after);
+                  return box.maxWidth >= 640
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: before),
+                            const SizedBox(width: 20),
+                            Expanded(child: after),
+                          ],
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [before, const SizedBox(height: 16), after],
+                        );
+                },
               ),
             ],
           ),
@@ -230,6 +305,10 @@ class _AdminAuditState extends State<AdminAudit> {
     Map<String, dynamic>? values,
   ) {
     const labels = {
+      'assignedToId': 'ID người xử lý',
+      'version': 'Phiên bản',
+      'responseUpdated': 'Đã cập nhật phản hồi',
+      'sourceCategoryId': 'ID danh mục gây thay đổi',
       'fields': 'Trường đã cập nhật',
       'fullName': 'Tên hiển thị',
       'role': 'Vai trò',

@@ -289,7 +289,7 @@ permissions return 403; unknown targets return 404; invalid input returns 400.
 | `PATCH /admin/categories/:id` | `{name?, icon?, color?, isArchived?, reason}` |
 | `GET /admin/exchange-rates` | Paginated rate history; optional `from`, `to`, `startDate`, `endDate` (inclusive `YYYY-MM-DD`) |
 | `POST /admin/exchange-rates` | `{fromCurrency, toCurrency?, rate, effectiveDate?, reason, expectedUpdatedAt?}`; audited create/update by pair and date |
-| `GET /admin/audit-logs` | Paginated audit history; optional `actorId`, `targetType`, `targetId` |
+| `GET /admin/audit-logs` | Paginated audit history; optional `actorId`, `actorRole`, `action`, `targetType`, `targetId`, `startDate`, `endDate`, `sort=newest\|oldest` |
 | `POST /exchange-rates` | Existing rate payload; now requires `rates:manage` and records an audit event |
 
 List routes accept `page` (default 1) and `limit` (default 20, maximum 100) and
@@ -319,6 +319,41 @@ not deleted, preserving historical financial references and existing personal
 category ownership protections.
 
 ## Audit behavior
+
+Open **Management portal → Admin audit log** with `audit:read` (ADMIN or
+SUPER_ADMIN). Filter by action, actor ID/role and target type/ID, or select an
+inclusive UTC calendar-day range. Dates use `YYYY-MM-DD`; reversed ranges and
+unsupported filter values return 400. Actor role means the role recorded at the
+time of the action. Filters combine with AND. Ordering defaults to newest first;
+oldest first is available, with event ID as the timestamp tie breaker. Lists and
+counts share a repeatable-read snapshot. Pagination defaults to 20 rows and allows
+up to 100 via `limit`; filters reset the portal to page one. Reset also clears the
+visible controls. The existing access revalidation, foreground refresh and
+English/Vietnamese preferences apply.
+
+Expand an event to inspect its ID, timestamp, actor ID/role, target, reason and
+before/after values. Categories, rates and administrative request details also
+offer **Change history**, a target-scoped, five-events-per-page dialog with the
+same event details. Account details retain their existing action history.
+Events remain available by opaque target ID even after the original account or
+record no longer exists. Archiving a category root also records an event for each
+affected active child, with `sourceCategoryId` linking back to the root. Already
+archived children receive no duplicate event.
+
+Migration `20261208000000_admin_audit_history` adds action/target-history indexes
+and a PostgreSQL trigger rejecting UPDATE, DELETE and TRUNCATE of audit rows.
+Inserts remain permitted. Apply it using `npx prisma migrate deploy`, regenerate
+the client with `npx prisma generate`, then rebuild/restart the backend. There is
+no automatic audit expiry or API for rewriting history. Database owners can
+change schema/triggers; privileged maintenance and retention remain an operator
+responsibility. This protection does not claim resistance to a database owner.
+
+`npm run test:admin:integration` applies the actual migration to a disposable local
+database and checks combined filters, UTC boundary events, deterministic paging,
+both administrative roles, ordinary/anonymous denial and database append-only
+protection. It also checks cascade history, atomic audit rollback and retained
+history after account deletion. Portal tests cover filter reset, pagination,
+target-scoped before/after details and narrow screens with large text.
 
 Role/status changes, forced logout, system-category changes, bootstrap and global
 rate writes create audit events atomically with their changes. If audit storage

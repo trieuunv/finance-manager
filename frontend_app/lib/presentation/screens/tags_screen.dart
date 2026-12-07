@@ -5,6 +5,7 @@ import '../../core/services/finance_changes.dart';
 import '../../core/services/storage_service.dart';
 import '../../data/models/tag_model.dart';
 import '../../data/services/tag_api_service.dart';
+import '../widgets/tag_picker.dart' show tagColor;
 
 class TagsScreen extends StatefulWidget {
   const TagsScreen({super.key});

@@ -157,6 +157,8 @@ model AdminAuditLog {
   @@index([createdAt(sort: Desc), id])
   @@index([actorId, createdAt])
   @@index([targetType, targetId])
+  @@index([action, createdAt(sort: Desc), id])
+  @@index([targetType, targetId, createdAt(sort: Desc), id])
   @@map("admin_audit_logs")
 }
 
