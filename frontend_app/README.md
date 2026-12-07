@@ -12,8 +12,10 @@ your team/provisioning profile, and set the Bundle ID to match backend
 configurations. The native flow requests a server nonce before opening Apple's
 authorization sheet. Web/Android Apple redirects are outside this iOS integration.
 
-Run `flutter pub get`, `flutter analyze`, and `flutter test`. Windows development
-with plugins requires Developer Mode/symlink support. iOS compilation and Apple
+Use Flutter **3.47.1** (the version pinned in CI). Run `flutter pub get`,
+`flutter analyze`, and `flutter test`. Upgrade the SDK in a separate change that
+also addresses its API migrations and verifies the complete test suite. Windows
+development with plugins requires Developer Mode/symlink support. iOS compilation and Apple
 account authorization require macOS/Xcode and Apple provisioning.
 
 Security settings are available from the shield icon on Home. Users can enroll

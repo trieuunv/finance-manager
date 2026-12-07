@@ -35,6 +35,9 @@ class FirebaseNotifications {
     await FirebaseMessaging.instance.setForegroundNotificationPresentationOptions(alert: false, badge: false, sound: false);
     _subscriptions.add(FirebaseMessaging.onMessage.listen((message) => onForeground(message.data)));
     _subscriptions.add(FirebaseMessaging.onMessageOpenedApp.listen((message) => onTap(message.data)));
+    // The delivery backend uses FCM tokens. onRegistered emits installation IDs,
+    // so switching to it requires a coordinated backend delivery migration.
+    // ignore: deprecated_member_use
     _subscriptions.add(FirebaseMessaging.instance.onTokenRefresh.listen((_) => onTokenRefresh()));
     final initial = await FirebaseMessaging.instance.getInitialMessage();
     if (initial != null) onTap(initial.data);
@@ -43,7 +46,15 @@ class FirebaseNotifications {
   Future<String?> token() async {
     if (!configured) return null;
     const vapid = String.fromEnvironment('FIREBASE_VAPID_KEY');
+    // Keep returning the registration token expected by firebase-admin.send().
+    // ignore: deprecated_member_use
     return FirebaseMessaging.instance.getToken(vapidKey: kIsWeb && vapid.isNotEmpty ? vapid : null);
   }
-  Future<void> resetToken() async { if (configured) await FirebaseMessaging.instance.deleteToken(); }
+  Future<void> resetToken() async {
+    if (configured) {
+      // Match the legacy token lifecycle until backend delivery is migrated.
+      // ignore: deprecated_member_use
+      await FirebaseMessaging.instance.deleteToken();
+    }
+  }
 }

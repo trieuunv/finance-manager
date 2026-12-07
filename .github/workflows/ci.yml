@@ -75,27 +75,14 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          flutter-version: '3.47.1'
           cache: true
 
       - name: Install Flutter dependencies
         run: flutter pub get
 
       - name: Run Flutter Analyzer
-        run: |
-          set +e
-          flutter analyze > "$RUNNER_TEMP/flutter-analyze.txt" 2>&1
-          result=$?
-          if [ "$result" -ne 0 ]; then
-            while IFS= read -r diagnostic; do
-              if [ -n "$diagnostic" ]; then
-                diagnostic=${diagnostic//'%'/'%25'}
-                diagnostic=${diagnostic//$'\r'/'%0D'}
-                printf '::error::%s\n' "$diagnostic"
-              fi
-            done < "$RUNNER_TEMP/flutter-analyze.txt"
-          fi
-          cat "$RUNNER_TEMP/flutter-analyze.txt"
-          exit "$result"
+        run: flutter analyze --no-pub
 
       - name: Run Flutter Unit & Widget Tests
         run: flutter test
