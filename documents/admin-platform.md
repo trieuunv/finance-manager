@@ -4,7 +4,8 @@ This backend foundation exposes administration through the existing JWT/device
 session authentication. Roles are stored on the user row, loaded on every
 authenticated request, and returned by registration, sign-in and `/auth/me`.
 The Flutter application includes a management portal with an operational dashboard,
-account management, shared categories, exchange rates and audit history.
+account management, shared categories, exchange rates, support/personal-data requests
+and audit history.
 System monitoring adds execution histories, worker freshness and synchronization
 results.
 
@@ -159,6 +160,76 @@ worker failures, overlap guard release and telemetry storage failures. Portal te
 cover monitoring filters, pagination, small screens with large text, localization
 and access loss.
 
+## Support and personal-data requests
+
+Users open **Home → Options → My requests** to submit a support, personal-data
+export or account-deletion request and read its latest response. The profile
+button opens the existing authenticated data tools. Personal-data requests require
+a verified email; ordinary support remains available before verification.
+Subjects accept 3–150 characters and descriptions accept 10–5,000 characters after
+trimming. Do not include passwords, verification codes or payment-card details.
+New submissions are blocked while an account has ten OPEN/IN_PROGRESS requests.
+
+Administrators open **Management portal → Support and personal data**. Both ADMIN
+and SUPER_ADMIN have `requests:read` and `requests:manage`. The queue supports
+server pagination, type/status filters, assignment to the current operator,
+unassigned requests and subject/request-ID/account-ID search. Filters survive
+section changes. Lists omit descriptions and responses; details expose only the
+submitted content, response, opaque account/operator IDs and workflow metadata.
+No financial records or credentials are added to these administrative responses.
+
+Requests start OPEN. Operators can take ownership, move a request to IN_PROGRESS,
+provide a response, and close it as RESOLVED or REJECTED. Closing requires a fresh
+3–5,000-character response. Closed requests must first be reopened to IN_PROGRESS
+before further edits. The latest response remains visible when reopening.
+Operators may take over a request assigned to another operator. Every change
+requires a 3–500-character audit reason and the current integer `expectedVersion`.
+Stale writes return 409 without changing data or recording an event. Audit and
+workflow changes commit atomically, and actor role/session validity is rechecked
+inside the administrative transaction.
+
+This is a request-handling workflow: RESOLVED records the operator's handling and
+response. It does not run an export or delete an account. Operators can provide
+instructions for the existing self-service profile data tools; account deletion
+continues to require the account owner's existing credential confirmation and
+group/administrative-role checks. No email, attachment or download link is sent
+by this workflow. Requests and responses remain online, are not saved in device
+preferences, and are excluded from personal backup/restore.
+
+| Method and route | Purpose |
+| --- | --- |
+| `POST /requests` | Submit `{clientRequestId, type, subject, description}`; `clientRequestId` is a UUID v4 |
+| `GET /requests` | Paginated requests belonging to the current account |
+| `GET /requests/:id` | Own request details; other owners' IDs return 404 |
+| `GET /admin/requests` | Administrative queue; `page`, `limit`, `type`, `status`, `assignment=mine\|unassigned`, `search` |
+| `GET /admin/requests/:id` | Administrative request details |
+| `PATCH /admin/requests/:id` | `{expectedVersion, status, reason, response?, takeOwnership?}` |
+
+Types are `SUPPORT`, `DATA_EXPORT` and `ACCOUNT_DELETION`; statuses are `OPEN`,
+`IN_PROGRESS`, `RESOLVED` and `REJECTED`. Own list routes also accept type/status
+and search filters. All routes use `/api/v1`, JWT/device-session authentication
+and `Cache-Control: no-store`. Unsupported fields and invalid enum values are
+rejected. Intake retries with the same account, UUID and content return the same
+request, even after closure; reusing that UUID with different content returns 409.
+The ten-open-request limit is serialized per account, including concurrent intake.
+
+Changes record `SERVICE_REQUEST_UPDATED` under audit target type `SERVICE_REQUEST`,
+including status, assignee ID, version and whether the response changed. Request
+subjects, descriptions and responses are excluded from permanent audit snapshots.
+Audit reasons should describe the handling action without copying personal content.
+Account deletion cascades to that account's submitted requests and their responses;
+administrative audit history retains only its existing bounded workflow metadata.
+Otherwise request retention is deployment-managed; no automatic expiry is applied.
+
+Apply `20261207000000_service_requests` with `npx prisma migrate deploy`, regenerate
+the Prisma client and rebuild the backend before using this feature. The admin
+integration fixture applies this actual migration to its disposable PostgreSQL
+database. It checks intake idempotency, owner isolation, both administrative roles,
+validation, filtering, pagination, verification, open-request limits, concurrent
+updates, stale versions, audit rollback/privacy and deletion cleanup. Portal tests
+cover submission, response visibility, workflow updates, conflicts, localization,
+small screens with large text and revocation while a form is open.
+
 ## Roles and permissions
 
 | Capability | USER | ADMIN | SUPER_ADMIN |
@@ -166,6 +237,8 @@ and access loss.
 | Personal and group features with existing ownership checks | Yes | Yes | Yes |
 | Administrative overview, account metadata, audit history | No | Yes | Yes |
 | Monitor failures, recurring jobs and synchronization | No | Yes | Yes |
+| Submit and read own support/personal-data requests | Yes | Yes | Yes |
+| Read, assign and respond to the administrative request queue | No | Yes | Yes |
 | Correct account display names with an audit reason | No | USER targets only | Other accounts |
 | Create/edit/archive shared system categories; update global rates | No | Yes | Yes |
 | Suspend/reactivate accounts; revoke their sessions | No | USER targets only | Other accounts |

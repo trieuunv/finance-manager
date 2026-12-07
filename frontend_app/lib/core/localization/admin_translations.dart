@@ -1,5 +1,58 @@
 // Administrative interface messages.
 const adminEnglishTranslations = <String, String>{
+  'Hỗ trợ và dữ liệu cá nhân': 'Support and personal data',
+  'Yêu cầu của tôi': 'My requests',
+  'Hỗ trợ': 'Support',
+  'Xuất dữ liệu cá nhân': 'Personal data export',
+  'Mới gửi': 'Open',
+  'Đang xử lý': 'In progress',
+  'Đã giải quyết': 'Resolved',
+  'Gửi yêu cầu': 'Submit request',
+  'Loại yêu cầu': 'Request type',
+  'Tiêu đề yêu cầu': 'Request subject',
+  'Nội dung yêu cầu': 'Request description',
+  'Nhập ít nhất 3 ký tự': 'Enter at least 3 characters',
+  'Nhập ít nhất 10 ký tự': 'Enter at least 10 characters',
+  'Mô tả vấn đề cần hỗ trợ. Không gửi mật khẩu, mã xác thực hoặc thông tin thẻ.': 'Describe the issue. Do not include passwords, verification codes or card details.',
+  'Yêu cầu dữ liệu cần email đã xác minh. Gửi yêu cầu không tự động xuất dữ liệu hoặc xóa tài khoản. Bạn có thể thực hiện các thao tác này trong Hồ sơ cá nhân.': 'Data requests require a verified email. Submitting a request does not automatically export data or delete your account. These actions are available in your profile.',
+  'Tiếp nhận và phản hồi yêu cầu của người dùng.':
+      'Review and respond to user requests.',
+  'Gửi yêu cầu và theo dõi phản hồi từ đội ngũ hỗ trợ.':
+      'Submit requests and follow responses from the support team.',
+  'Tìm tiêu đề, ID yêu cầu hoặc tài khoản':
+      'Search subject, request or account ID',
+  'Tìm tiêu đề hoặc ID yêu cầu': 'Search subject or request ID',
+  'Tất cả loại yêu cầu': 'All request types',
+  'Trạng thái yêu cầu': 'Request status',
+  'Người xử lý': 'Assigned operator',
+  'Tất cả người xử lý': 'All operators',
+  'Tôi phụ trách': 'Assigned to me',
+  'Chưa tiếp nhận': 'Unassigned',
+  'Chưa có yêu cầu phù hợp.': 'No matching requests yet.',
+  'Chi tiết yêu cầu': 'Request details',
+  'Xử lý yêu cầu': 'Process request',
+  'Mở lại yêu cầu': 'Reopen request',
+  'Tôi tiếp nhận yêu cầu này': 'Assign this request to me',
+  'Phản hồi cho người gửi': 'Response to requester',
+  'Chưa có phản hồi.': 'No response yet.',
+  'ID người gửi: {0}': 'Requester ID: {0}',
+  'Người xử lý: {0}': 'Assigned operator: {0}',
+  'Cập nhật: {0}': 'Updated: {0}',
+  'Phản hồi hiển thị cho người gửi. Đã giải quyết chỉ xác nhận việc xử lý; không tự động xuất dữ liệu hoặc xóa tài khoản.': 'Responses are visible to the requester. Resolved confirms handling only; it does not automatically export data or delete the account.',
+  'Yêu cầu hỗ trợ và dữ liệu': 'Support and data request',
+  'Cập nhật yêu cầu người dùng': 'User request updated',
+  'Yêu cầu đã thay đổi. Tải lại dữ liệu trước khi tiếp tục.':
+      'The request has changed. Reload the data before continuing.',
+  'Xác minh email trước khi gửi yêu cầu dữ liệu cá nhân':
+      'Verify your email before submitting a personal-data request',
+  'Bạn đã có 10 yêu cầu đang chờ xử lý': 'You already have 10 open requests',
+  'Không tìm thấy yêu cầu': 'Request not found',
+  'Mã yêu cầu đã được dùng với nội dung khác':
+      'This request key was already used with different content',
+  'Mở lại yêu cầu trước khi cập nhật phản hồi':
+      'Reopen the request before updating its response',
+  'Nhập phản hồi cho người gửi trước khi đóng yêu cầu':
+      'Enter a response to the requester before closing the request',
   'Giám sát hệ thống': 'System monitoring',
   'Theo dõi lỗi, tác vụ định kỳ và đồng bộ dữ liệu.':
       'Monitor failures, recurring jobs, and synchronization.',

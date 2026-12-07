@@ -2,6 +2,8 @@ import { SetMetadata } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 
 export enum Permission {
+  RequestsRead = 'requests:read',
+  RequestsManage = 'requests:manage',
   OverviewRead = 'overview:read',
   MonitoringRead = 'monitoring:read',
   UsersRead = 'users:read',
@@ -14,6 +16,8 @@ export enum Permission {
 }
 
 const adminPermissions = [
+  Permission.RequestsRead,
+  Permission.RequestsManage,
   Permission.OverviewRead,
   Permission.MonitoringRead,
   Permission.UsersRead,

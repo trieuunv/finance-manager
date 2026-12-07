@@ -21,6 +21,7 @@ import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { SplitBillsModule } from './split-bills/split-bills.module';
 import { GroupsModule } from './groups/groups.module';
 import { AdminModule } from './admin/admin.module';
+import { RequestsModule } from './requests/requests.module';
 import { MonitoringModule } from './monitoring/monitoring.module';
 
 @Module({
@@ -32,6 +33,7 @@ import { MonitoringModule } from './monitoring/monitoring.module';
     ExchangeRatesModule,
     AuthModule,
     AdminModule,
+    RequestsModule,
     WalletsModule,
     CategoriesModule,
     TransactionsModule,

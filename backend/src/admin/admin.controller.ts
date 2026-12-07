@@ -19,6 +19,11 @@ import { AdminGuard } from '../common/guards/admin.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { Permission, RequirePermissions } from '../common/security/permissions';
 import { AdminService } from './admin.service';
+import { RequestsService } from '../requests/requests.service';
+import {
+  RequestsQueryDto,
+  UpdateRequestDto,
+} from '../requests/dto/request.dto';
 import { AdminMonitoringService } from './admin-monitoring.service';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import {
@@ -51,6 +56,7 @@ export class AdminController {
     private readonly admin: AdminService,
     private readonly rates: ExchangeRatesService,
     private readonly monitoring: AdminMonitoringService,
+    private readonly requests: RequestsService,
   ) {}
 
   @Get('me')
@@ -75,6 +81,31 @@ export class AdminController {
   @AdminEndpoint(Permission.UsersRead)
   users(@Query() query: UsersQueryDto) {
     return this.admin.users(query);
+  }
+
+  @Get('requests')
+  @AdminEndpoint(Permission.RequestsRead)
+  requestsList(
+    @CurrentUser() actor: AuthUser,
+    @Query() query: RequestsQueryDto,
+  ) {
+    return this.requests.list(actor, query, true);
+  }
+
+  @Get('requests/:id')
+  @AdminEndpoint(Permission.RequestsRead)
+  requestDetail(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.requests.detail(actor, id, true);
+  }
+
+  @Patch('requests/:id')
+  @AdminEndpoint(Permission.RequestsManage)
+  updateRequest(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateRequestDto,
+  ) {
+    return this.requests.update(actor, id, dto);
   }
 
   @Get('monitoring')

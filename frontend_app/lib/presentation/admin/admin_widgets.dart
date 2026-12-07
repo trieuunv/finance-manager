@@ -23,6 +23,7 @@ String adminActionLabel(BuildContext context, String action) => context.tr(
         'USER_ROLE_CHANGED': 'Đổi vai trò tài khoản',
         'USER_STATUS_CHANGED': 'Đổi trạng thái tài khoản',
         'USER_PROFILE_UPDATED': 'Cập nhật hồ sơ tài khoản',
+        'SERVICE_REQUEST_UPDATED': 'Cập nhật yêu cầu người dùng',
         'USER_SESSIONS_REVOKED': 'Thu hồi phiên đăng nhập',
         'SYSTEM_CATEGORY_CREATED': 'Tạo danh mục hệ thống',
         'SYSTEM_CATEGORY_UPDATED': 'Cập nhật danh mục hệ thống',

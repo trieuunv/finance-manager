@@ -20,6 +20,7 @@ import 'package:frontend_app/core/theme/app_theme.dart';
 import 'package:frontend_app/data/models/user_model.dart';
 import 'package:frontend_app/presentation/screens/admin_portal_screen.dart';
 import 'package:frontend_app/presentation/screens/home_screen.dart';
+import 'package:frontend_app/presentation/screens/requests_screen.dart';
 import 'package:frontend_app/presentation/admin/admin_rates.dart';
 import 'package:frontend_app/presentation/admin/admin_widgets.dart';
 import 'package:frontend_app/presentation/admin/admin_user_details.dart';
@@ -28,6 +29,8 @@ import 'package:frontend_app/data/services/admin_api_service.dart';
 
 const _previewEnabled = bool.fromEnvironment('ADMIN_PREVIEW');
 const _permissions = [
+  'requests:read',
+  'requests:manage',
   'overview:read',
   'monitoring:read',
   'users:read',
@@ -45,6 +48,23 @@ http.Response response(Object value, [int status = 200]) => http.Response(
 );
 
 class PortalFixture {
+  bool requestsDenied = false;
+  final requests = <Map<String, dynamic>>[
+    for (var i = 0; i < 23; i++)
+      {
+        'id': 'request-$i',
+        'userId': 'member',
+        'type': i == 22 ? 'DATA_EXPORT' : 'SUPPORT',
+        'subject': 'Request fixture $i',
+        'status': 'OPEN',
+        'description': 'Private description fixture $i',
+        'response': null,
+        'assignedToId': null,
+        'version': 1,
+        'createdAt': '2026-12-07T08:00:00Z',
+        'updatedAt': '2026-12-07T08:00:00Z',
+      },
+  ];
   String role = 'SUPER_ADMIN';
   bool allowed = true, uncertain = false, unavailable = false;
   bool conflict = false;
@@ -154,6 +174,58 @@ class PortalFixture {
     calls.add(request);
     final path = request.url.path.replaceFirst('/api/v1/', ''),
         query = request.url.queryParameters;
+    if (path == 'requests' ||
+        path.startsWith('requests/') ||
+        path == 'admin/requests' ||
+        path.startsWith('admin/requests/')) {
+      final listPath = path == 'requests' || path == 'admin/requests';
+      if (requestsDenied) {
+        return response({'message': 'Vui lòng đăng nhập lại'}, 403);
+      }
+      if (listPath && request.method == 'POST') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        writes.add(body);
+        requests.insert(0, {...requests.first, ...body, 'id': 'new-request'});
+        return response({'data': requests.first}, 201);
+      }
+      if (!listPath) {
+        final row = requests.firstWhere(
+          (row) => row['id'] == path.split('/').last,
+        );
+        if (request.method == 'PATCH') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          writes.add(body);
+          if (conflict) {
+            return response({
+              'message':
+                  'Yêu cầu đã thay đổi. Tải lại dữ liệu trước khi tiếp tục.',
+            }, 409);
+          }
+          row['status'] = body['status'];
+          row['version'] = (row['version'] as int) + 1;
+          if (body['response'] != null) row['response'] = body['response'];
+          if (body['takeOwnership'] == true) row['assignedToId'] = 'self';
+        }
+        return response({'data': row});
+      }
+      return response(
+        page(
+          requests
+              .where(
+                (row) =>
+                    (query['type'] == null || row['type'] == query['type']) &&
+                    (query['status'] == null ||
+                        row['status'] == query['status']) &&
+                    (query['assignment'] == null ||
+                        (query['assignment'] == 'mine'
+                            ? row['assignedToId'] == 'self'
+                            : row['assignedToId'] == null)),
+              )
+              .toList(),
+          request,
+        ),
+      );
+    }
     if (path == 'admin/me') {
       return allowed
           ? response({
@@ -623,6 +695,158 @@ void main() {
     ApiClient.shared.close();
     AmountPrivacy.hidden.value = false;
     ApiClient.onSessionExpired = null;
+  });
+
+  testWidgets(
+    'request queue filters, paginates, responds and rejects stale writes',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Support and personal data');
+      await tester.ensureVisible(find.text('Next').last);
+      await tester.tap(find.text('Next').last);
+      await loaded(tester);
+      expect(find.text('Request fixture 22'), findsOneWidget);
+      await tester.ensureVisible(
+        find.widgetWithText(DropdownButtonFormField<String>, 'Request type'),
+      );
+      await tester.tap(
+        find.widgetWithText(DropdownButtonFormField<String>, 'Request type'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Personal data export').last);
+      await loaded(tester);
+      expect(fixture.calls.last.url.queryParameters['page'], '1');
+      await tester.tap(find.text('Request fixture 22'));
+      await loaded(tester);
+      expect(find.text('Private description fixture 22'), findsOneWidget);
+      await tester.tap(find.text('Process request'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .widgetWithText(DropdownButtonFormField<String>, 'Request status')
+            .last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resolved').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Response to requester'),
+        'Export instructions fixture',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Verified request review',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(fixture.writes.last['expectedVersion'], 1);
+      expect(fixture.writes.last['status'], 'RESOLVED');
+      expect(find.text('Export instructions fixture'), findsOneWidget);
+      await tester.tap(find.text('Reopen request'));
+      await tester.pumpAndSettle();
+      fixture.conflict = true;
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reason for change'),
+        'Reopen reviewed request',
+      );
+      await tester.tap(find.text('Confirm'));
+      await loaded(tester);
+      expect(
+        find.text(
+          'The request has changed. Reload the data before continuing.',
+        ),
+        findsOneWidget,
+      );
+      expect(fixture.writes.last['expectedVersion'], 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('users submit requests and read responses on small screens', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    fixture.requests.removeRange(1, fixture.requests.length);
+    await tester.pumpWidget(app(child: const RequestsScreen()));
+    await loaded(tester);
+    await tester.tap(find.text('Submit request'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Request subject'),
+      'Help with synchronization',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Request description'),
+      'The synchronization status needs checking.',
+    );
+    await tester.ensureVisible(find.text('Confirm'));
+    await tester.tap(find.text('Confirm'));
+    await loaded(tester);
+    expect(fixture.writes.last['type'], 'SUPPORT');
+    expect(
+      fixture.writes.last['clientRequestId'],
+      matches(RegExp(r'^[a-f0-9-]{36}$')),
+    );
+    expect(fixture.writes.last.containsKey('userId'), false);
+    await tester.ensureVisible(find.text('Help with synchronization'));
+    await tester.tap(find.text('Help with synchronization'));
+    await loaded(tester);
+    expect(
+      find.text('The synchronization status needs checking.'),
+      findsOneWidget,
+    );
+    expect(find.text('Process request'), findsNothing);
+    fixture.requestsDenied = true;
+    await tester.tap(find.widgetWithText(TextButton, 'Refresh'));
+    await loaded(tester);
+    expect(
+      find.text('The synchronization status needs checking.'),
+      findsNothing,
+    );
+    expect(find.text('Help with synchronization'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('request queue supports Vietnamese, large text and access loss', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    fixture.requests.removeRange(1, fixture.requests.length);
+    await tester.pumpWidget(app(language: 'vi', scale: 1.6));
+    await loaded(tester);
+    await section(tester, 'Hỗ trợ và dữ liệu cá nhân');
+    await tester.ensureVisible(find.text('Request fixture 0'));
+    await tester.tap(find.text('Request fixture 0'));
+    await loaded(tester);
+    expect(find.text('Private description fixture 0'), findsOneWidget);
+    fixture.allowed = false;
+    await tester.ensureVisible(find.text('Xử lý yêu cầu'));
+    await tester.tap(find.text('Xử lý yêu cầu'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminMutationDialog), findsOneWidget);
+    // The portal revalidates administrative access on app resume, including open forms.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await loaded(tester);
+    expect(find.text('Private description fixture 0'), findsNothing);
+    expect(
+      find.text('Bạn không có quyền truy cập cổng quản trị'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   test(
