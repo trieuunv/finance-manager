@@ -3,6 +3,7 @@
 class TransactionFilters {
   final String search;
   final String? walletId, categoryId, type, startDate, endDate, currency;
+  final List<String> tagIds;
   final double? minAmount, maxAmount;
   final String sortBy, sortOrder;
 
@@ -14,6 +15,7 @@ class TransactionFilters {
     this.startDate,
     this.endDate,
     this.currency,
+    this.tagIds = const [],
     this.minAmount,
     this.maxAmount,
     this.sortBy = 'transactionDate',
@@ -29,6 +31,11 @@ class TransactionFilters {
         startDate: json['startDate'] as String?,
         endDate: json['endDate'] as String?,
         currency: json['currency'] as String?,
+        tagIds: json['tagIds'] is List
+            ? (json['tagIds'] as List).whereType<String>().toList()
+            : json['tagIds'] is String && (json['tagIds'] as String).isNotEmpty
+            ? (json['tagIds'] as String).split(',')
+            : const [],
         minAmount: (json['minAmount'] as num?)?.toDouble(),
         maxAmount: (json['maxAmount'] as num?)?.toDouble(),
         sortBy: json['sortBy'] as String? ?? 'transactionDate',
@@ -43,6 +50,7 @@ class TransactionFilters {
     if (startDate != null) 'startDate': startDate,
     if (endDate != null) 'endDate': endDate,
     if (currency != null) 'currency': currency,
+    if (tagIds.isNotEmpty) 'tagIds': tagIds,
     if (minAmount != null) 'minAmount': minAmount,
     if (maxAmount != null) 'maxAmount': maxAmount,
     'sortBy': sortBy,
@@ -54,6 +62,7 @@ class TransactionFilters {
 
   Map<String, String> toQuery() {
     final result = toJson().map((key, value) => MapEntry(key, '$value'));
+    if (tagIds.isNotEmpty) result['tagIds'] = tagIds.join(',');
     for (final key in ['startDate', 'endDate']) {
       final value = result[key];
       if (value == null || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
@@ -78,6 +87,7 @@ class TransactionFilters {
     minAmount,
     maxAmount,
     currency,
+    ...tagIds,
   ].where((value) => value != null).length;
 
   bool get isDefault =>
@@ -86,6 +96,7 @@ class TransactionFilters {
       categoryId == null &&
       type == null &&
       advancedCount == 0 &&
+      tagIds.isEmpty &&
       sortBy == 'transactionDate' &&
       sortOrder == 'desc';
 }

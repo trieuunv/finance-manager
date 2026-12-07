@@ -1,4 +1,4 @@
-import { IsDateString, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsDateString, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 
 export class TransferWalletDto {
   @IsString()
@@ -36,4 +36,11 @@ export class TransferWalletDto {
   @IsString()
   @IsOptional()
   note?: string;
+
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(20)
+  @IsUUID('4', { each: true })
+  @IsOptional()
+  tagIds?: string[];
 }

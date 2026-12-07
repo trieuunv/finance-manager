@@ -8,13 +8,14 @@ import { TransactionQueryDto } from './dto/transaction-query.dto';
 import { transactionQuery } from './transaction-query';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { roundCurrency } from '../common/utils/currencies';
+import { validateOwnedTagIds } from '../tags/tag-ownership';
 
-const TRANSACTION_INCLUDE = {
+const transactionInclude = (userId: string) => ({
   wallet: true,
   category: true,
   destinationWallet: true,
-  tags: { include: { tag: true } },
-} as const;
+  tags: { where: { tag: { userId } }, include: { tag: true } },
+}) as const;
 
 @Injectable()
 export class TransactionsService {
@@ -22,6 +23,15 @@ export class TransactionsService {
     private readonly prisma: PrismaService,
     private readonly exchangeRates: ExchangeRatesService,
   ) {}
+
+  private tagRelationUpdate(tagIds?: string[]) {
+    return tagIds === undefined
+      ? undefined
+      : {
+          deleteMany: {},
+          create: tagIds.map((tagId) => ({ tag: { connect: { id: tagId } } })),
+        };
+  }
 
   private serialize(t: any) {
     if (!t) return t;
@@ -41,10 +51,11 @@ export class TransactionsService {
     userId: string,
     query: TransactionQueryDto,
   ) {
+    await validateOwnedTagIds(this.prisma, userId, query.tagIds);
     const { where, orderBy } = transactionQuery(userId, query);
     const transactions = await this.prisma.transaction.findMany({
       where,
-      include: TRANSACTION_INCLUDE,
+      include: transactionInclude(userId),
       orderBy,
       take: query.limit,
     });
@@ -58,7 +69,7 @@ export class TransactionsService {
   async findOne(userId: string, id: string) {
     const transaction = await this.prisma.transaction.findFirst({
       where: { id, userId },
-      include: TRANSACTION_INCLUDE,
+      include: transactionInclude(userId),
     });
 
     if (!transaction) {
@@ -81,6 +92,7 @@ export class TransactionsService {
       throw new BadRequestException('Hãy dùng endpoint chuyển ví để lưu tỷ giá, phí và bảo đảm số dư chính xác');
     }
     await this.validateCategory(userId, dto.categoryId, txType);
+    await validateOwnedTagIds(this.prisma, userId, dto.tagIds);
 
     if (txType === TransactionType.EXPENSE && Number(wallet.balance) < dto.amount) {
       throw new BadRequestException('Số dư trong ví không đủ để thực hiện chi tiêu');
@@ -111,7 +123,7 @@ export class TransactionsService {
           note: dto.note || '',
           tags: tagsCreate,
         },
-        include: TRANSACTION_INCLUDE,
+        include: transactionInclude(userId),
       });
 
       const updatedWallet = await tx.wallet.update({
@@ -238,27 +250,17 @@ export class TransactionsService {
     if (!existing) {
       throw new NotFoundException('Giao dịch không tồn tại');
     }
+    await validateOwnedTagIds(this.prisma, userId, dto.tagIds);
     if (existing.type === TransactionType.TRANSFER) {
       return this.updateTransfer(userId, id, dto, existing);
     }
 
     const existingAmount = Number(existing.amount);
-
-    // Revert old balance
-    if (existing.type === TransactionType.EXPENSE) {
-      await this.prisma.wallet.update({
-        where: { id: existing.walletId },
-        data: { balance: { increment: existingAmount } },
-      });
-    } else if (existing.type === TransactionType.INCOME) {
-      await this.prisma.wallet.update({
-        where: { id: existing.walletId },
-        data: { balance: { decrement: existingAmount } },
-      });
-    }
-
     const newType = dto.type ? (dto.type as TransactionType) : existing.type;
     const newAmount = dto.amount !== undefined ? dto.amount : existingAmount;
+    if (newType !== TransactionType.EXPENSE && newType !== TransactionType.INCOME) {
+      throw new BadRequestException('Loại giao dịch không hợp lệ');
+    }
     if (dto.categoryId !== undefined || dto.type !== undefined) {
       await this.validateCategory(
         userId,
@@ -267,31 +269,44 @@ export class TransactionsService {
       );
     }
 
-    const updated = await this.prisma.transaction.update({
-      where: { id },
-      data: {
-        walletId: dto.walletId || existing.walletId,
-        categoryId: dto.categoryId !== undefined ? dto.categoryId : existing.categoryId,
-        amount: newAmount,
-        type: newType,
-        transactionDate: dto.transactionDate ? new Date(dto.transactionDate) : existing.transactionDate,
-        note: dto.note !== undefined ? dto.note : existing.note,
-      },
-      include: TRANSACTION_INCLUDE,
-    });
+    const walletId = dto.walletId || existing.walletId;
+    const wallet = await this.prisma.wallet.findFirst({ where: { id: walletId, userId } });
+    if (!wallet) throw new NotFoundException('Ví không tồn tại hoặc không thuộc về người dùng');
+    const deltas = new Map<string, number>();
+    const oldDelta = existing.type === TransactionType.EXPENSE ? existingAmount : -existingAmount;
+    const newDelta = newType === TransactionType.EXPENSE ? -newAmount : newAmount;
+    deltas.set(existing.walletId, (deltas.get(existing.walletId) ?? 0) + oldDelta);
+    deltas.set(walletId, (deltas.get(walletId) ?? 0) + newDelta);
 
-    // Apply new balance
-    if (updated.type === TransactionType.EXPENSE) {
-      await this.prisma.wallet.update({
-        where: { id: updated.walletId },
-        data: { balance: { decrement: newAmount } },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      for (const [targetWalletId, delta] of deltas) {
+        if (delta < 0) {
+          const changed = await tx.wallet.updateMany({
+            where: { id: targetWalletId, userId, balance: { gte: -delta } },
+            data: { balance: { increment: delta } },
+          });
+          if (changed.count !== 1) throw new BadRequestException('Số dư trong ví không đủ');
+        } else if (delta > 0) {
+          await tx.wallet.update({
+            where: { id: targetWalletId },
+            data: { balance: { increment: delta } },
+          });
+        }
+      }
+      return tx.transaction.update({
+        where: { id },
+        data: {
+          walletId,
+          categoryId: dto.categoryId !== undefined ? dto.categoryId : existing.categoryId,
+          amount: newAmount,
+          type: newType,
+          transactionDate: dto.transactionDate ? new Date(dto.transactionDate) : existing.transactionDate,
+          note: dto.note !== undefined ? dto.note : existing.note,
+          tags: this.tagRelationUpdate(dto.tagIds),
+        },
+        include: transactionInclude(userId),
       });
-    } else if (updated.type === TransactionType.INCOME) {
-      await this.prisma.wallet.update({
-        where: { id: updated.walletId },
-        data: { balance: { increment: newAmount } },
-      });
-    }
+    });
 
     return { success: true, data: this.serialize(updated) };
   }
@@ -435,8 +450,9 @@ export class TransactionsService {
           exchangeRateEffectiveDate,
           transactionDate: transferDate,
           note: dto.note,
+          tags: this.tagRelationUpdate(dto.tagIds),
         },
-        include: TRANSACTION_INCLUDE,
+        include: transactionInclude(userId),
       });
     });
     return { success: true, data: this.serialize(updated) };
