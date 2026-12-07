@@ -10,6 +10,9 @@ export function transactionQuery(userId: string, query: TransactionFiltersDto) {
   if (query.categoryId) where.categoryId = query.categoryId;
   if (query.type) where.type = query.type as TransactionType;
   if (query.currency) where.wallet = { currency: query.currency };
+  if (query.tagIds?.length) {
+    where.tags = { some: { tagId: { in: query.tagIds } } };
+  }
   const start = query.startDate ? new Date(query.startDate) : undefined;
   const end = query.endDate ? new Date(query.endDate) : undefined;
   const dayOnly = query.endDate?.match(/^\d{4}-\d{2}-\d{2}$/);
