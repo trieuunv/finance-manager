@@ -10,7 +10,10 @@ import 'package:intl/intl.dart';
 
 import '../../core/services/storage_service.dart';
 import '../../data/models/wallet_model.dart';
+import '../../data/models/tag_model.dart';
 import '../../data/services/wallet_api_service.dart';
+import '../../data/services/tag_api_service.dart';
+import 'tag_picker.dart';
 
 class WalletTransferModal extends StatefulWidget {
   final List<WalletModel> wallets;
@@ -36,6 +39,8 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
   bool _quoteLoading = false;
   TransferQuote? _quote;
   String? _quoteError;
+  List<TagModel> _tags = [];
+  Set<String> _selectedTagIds = {};
   Timer? _quoteTimer;
   String _requestId = notificationUuid();
   late final DateTime _transferDate = DateTime.now();
@@ -59,6 +64,18 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
       _fromWallet = widget.wallets[0];
     }
     _amountController.addListener(_scheduleQuote);
+    _loadTags();
+  }
+
+  Future<void> _loadTags() async {
+    try {
+      final token = await StorageService.getToken();
+      if (token == null) return;
+      final tags = await TagApiService.getTags(token);
+      if (mounted) setState(() => _tags = tags);
+    } catch (_) {
+      // Transfers remain available if the optional tag list cannot be loaded.
+    }
   }
 
   void _scheduleQuote() {
@@ -185,6 +202,7 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
         requestId: _requestId,
         transferDate: _transferDate,
         note: _noteController.text.trim(),
+        tagIds: _selectedTagIds.toList(),
       );
 
       if (!mounted) return;
@@ -442,6 +460,19 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
                   borderSide: BorderSide.none,
                 ),
               ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              context.tr('Nhãn'),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            TagPicker(
+              tags: _tags,
+              selectedIds: _selectedTagIds,
+              onChanged: (ids) => setState(() {
+                _selectedTagIds = ids;
+                _requestId = notificationUuid();
+              }),
             ),
           ],
         ),

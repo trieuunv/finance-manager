@@ -1,5 +1,6 @@
 import 'wallet_model.dart';
 import 'category_model.dart';
+import 'tag_model.dart';
 
 class BudgetAlertInfo {
   final bool hasWarning;
@@ -42,6 +43,7 @@ class TransactionModel {
   final CategoryModel? category;
   final WalletModel? fromWallet;
   final WalletModel? toWallet;
+  final List<TagModel> tags;
 
   TransactionModel({
     required this.id,
@@ -61,6 +63,7 @@ class TransactionModel {
     this.category,
     this.fromWallet,
     this.toWallet,
+    this.tags = const [],
   });
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
@@ -92,6 +95,12 @@ class TransactionModel {
       toWallet: json['destinationWallet'] != null
           ? WalletModel.fromJson(json['destinationWallet'])
           : null,
+      tags:
+          (json['tags'] as List?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(TagModel.fromJson)
+              .toList() ??
+          const [],
     );
   }
 }

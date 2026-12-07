@@ -11,14 +11,23 @@ class WalletFetchResult {
   final String baseCurrency;
   final List<String> missingRates;
 
-  WalletFetchResult({required this.wallets, required this.netWorth, required this.baseCurrency, required this.missingRates});
+  WalletFetchResult({
+    required this.wallets,
+    required this.netWorth,
+    required this.baseCurrency,
+    required this.missingRates,
+  });
 }
 
 class TransferQuote {
   final double result;
   final double rate;
   final DateTime effectiveDate;
-  const TransferQuote({required this.result, required this.rate, required this.effectiveDate});
+  const TransferQuote({
+    required this.result,
+    required this.rate,
+    required this.effectiveDate,
+  });
 }
 
 class WalletApiService {
@@ -38,7 +47,8 @@ class WalletApiService {
         wallets: list,
         netWorth: netWorth,
         baseCurrency: resData['baseCurrency'] ?? 'VND',
-        missingRates: (resData['missingRates'] as List?)?.cast<String>() ?? const [],
+        missingRates:
+            (resData['missingRates'] as List?)?.cast<String>() ?? const [],
       );
     } else {
       throw Exception(resData['message'] ?? 'Không thể tải danh sách ví');
@@ -124,6 +134,7 @@ class WalletApiService {
     required String requestId,
     required DateTime transferDate,
     String? note,
+    List<String> tagIds = const [],
   }) async {
     final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.walletTransfer),
@@ -136,6 +147,7 @@ class WalletApiService {
         'requestId': requestId,
         'transferDate': transferDate.toIso8601String(),
         'note': note,
+        'tagIds': tagIds,
       }),
     );
 
@@ -160,7 +172,10 @@ class WalletApiService {
         'date': date.toIso8601String(),
       },
     );
-    final response = await ApiClient.shared.get(uri, headers: ApiHeaders.auth(token));
+    final response = await ApiClient.shared.get(
+      uri,
+      headers: ApiHeaders.auth(token),
+    );
     final body = jsonDecode(response.body);
     if (response.statusCode == 200 && body['data']?['result'] != null) {
       final data = body['data'];
@@ -170,6 +185,8 @@ class WalletApiService {
         effectiveDate: DateTime.parse(data['effectiveDate']),
       );
     }
-    throw Exception(body['message'] ?? 'Chưa có tỷ giá $fromCurrency → $toCurrency');
+    throw Exception(
+      body['message'] ?? 'Chưa có tỷ giá $fromCurrency → $toCurrency',
+    );
   }
 }

@@ -9,9 +9,12 @@ import 'package:intl/intl.dart';
 import '../../core/services/storage_service.dart';
 import '../../data/models/category_model.dart';
 import '../../data/models/wallet_model.dart';
+import '../../data/models/tag_model.dart';
 import '../../data/services/category_api_service.dart';
 import '../../data/services/wallet_api_service.dart';
 import '../../data/services/transaction_api_service.dart';
+import '../../data/services/tag_api_service.dart';
+import 'tag_picker.dart';
 
 IconData getCategoryIconData(String iconName) {
   switch (iconName) {
@@ -87,6 +90,8 @@ class _AddTransactionModalState extends State<AddTransactionModal> {
 
   List<WalletModel> _wallets = [];
   List<CategoryModel> _categories = [];
+  List<TagModel> _tags = [];
+  Set<String> _selectedTagIds = {};
   WalletModel? _selectedWallet;
   CategoryModel? _selectedCategory;
 
@@ -118,11 +123,18 @@ class _AddTransactionModalState extends State<AddTransactionModal> {
       if (token == null) throw AppFailure(FailureKind.authentication);
       final walletRes = await WalletApiService.getWallets(token);
       final categoriesRes = await CategoryApiService.getCategories(token);
+      List<TagModel> tags = [];
+      try {
+        tags = await TagApiService.getTags(token);
+      } catch (_) {
+        // Tag loading should not prevent recording an otherwise valid transaction.
+      }
 
       if (!mounted) return;
       setState(() {
         _wallets = walletRes.wallets;
         _categories = categoriesRes;
+        _tags = tags;
 
         if (_wallets.isNotEmpty) {
           _selectedWallet = _wallets.first;
@@ -217,6 +229,7 @@ class _AddTransactionModalState extends State<AddTransactionModal> {
         type: _transactionType,
         transactionDate: _selectedDate,
         note: _noteController.text.trim(),
+        tagIds: _selectedTagIds.toList(),
       );
 
       if (!mounted) return;
@@ -581,6 +594,20 @@ class _AddTransactionModalState extends State<AddTransactionModal> {
                               },
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          context.tr('Nhãn'),
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurface,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        TagPicker(
+                          tags: _tags,
+                          selectedIds: _selectedTagIds,
+                          onChanged: (ids) =>
+                              setState(() => _selectedTagIds = ids),
                         ),
                         SizedBox(height: 16),
 

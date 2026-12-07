@@ -6,7 +6,9 @@ import '../../core/services/amount_privacy.dart';
 import '../../data/models/category_model.dart';
 import '../../data/models/transaction_filters.dart';
 import '../../data/models/wallet_model.dart';
+import '../../data/models/tag_model.dart';
 import 'saved_search_dialog.dart';
+import 'tag_picker.dart';
 
 const transactionSortLabels = {
   'transactionDate:desc': 'Mới nhất trước',
@@ -19,13 +21,17 @@ class TransactionSearchControls extends StatefulWidget {
   final TransactionFilters filters;
   final List<WalletModel> wallets;
   final List<CategoryModel> categories;
+  final List<TagModel> tags;
   final ValueChanged<TransactionFilters> onChanged;
+  final VoidCallback onManageTags;
   const TransactionSearchControls({
     super.key,
     required this.filters,
     required this.wallets,
     required this.categories,
+    required this.tags,
     required this.onChanged,
+    required this.onManageTags,
   });
 
   @override
@@ -94,6 +100,7 @@ class _TransactionSearchControlsState extends State<TransactionSearchControls> {
           ...widget.wallets.map((w) => w.currency),
           if (widget.filters.currency != null) widget.filters.currency!,
         }.toList()..sort(),
+        tags: widget.tags,
       ),
     );
     if (filters != null && mounted) widget.onChanged(filters);
@@ -202,6 +209,11 @@ class _TransactionSearchControlsState extends State<TransactionSearchControls> {
                   ),
                 ),
                 IconButton(
+                  tooltip: context.tr('Quản lý nhãn'),
+                  icon: const Icon(Icons.sell_outlined),
+                  onPressed: widget.onManageTags,
+                ),
+                IconButton(
                   tooltip: context.tr('Tìm kiếm đã lưu'),
                   icon: const Icon(Icons.bookmarks_outlined),
                   onPressed: () async {
@@ -251,6 +263,12 @@ class _TransactionSearchControlsState extends State<TransactionSearchControls> {
                     onDeleted: () =>
                         widget.onChanged(f.change({'currency': null})),
                   ),
+                if (f.tagIds.isNotEmpty)
+                  InputChip(
+                    label: Text(context.tr('Nhãn ({0})', [f.tagIds.length])),
+                    onDeleted: () =>
+                        widget.onChanged(f.change({'tagIds': <String>[]})),
+                  ),
               ],
             ),
         ],
@@ -262,9 +280,11 @@ class _TransactionSearchControlsState extends State<TransactionSearchControls> {
 class _AdvancedFiltersDialog extends StatefulWidget {
   final TransactionFilters filters;
   final List<String> currencies;
+  final List<TagModel> tags;
   const _AdvancedFiltersDialog({
     required this.filters,
     required this.currencies,
+    required this.tags,
   });
   @override
   State<_AdvancedFiltersDialog> createState() => _AdvancedFiltersDialogState();
@@ -276,6 +296,7 @@ class _AdvancedFiltersDialogState extends State<_AdvancedFiltersDialog> {
   late String? _start = widget.filters.startDate,
       _end = widget.filters.endDate,
       _currency = widget.filters.currency;
+  late Set<String> _tagIds = widget.filters.tagIds.toSet();
   bool _initialized = false;
 
   @override
@@ -432,6 +453,17 @@ class _AdvancedFiltersDialogState extends State<_AdvancedFiltersDialog> {
                   onChanged: (value) => setState(() => _currency = value),
                 ),
                 const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(context.tr('Lọc theo nhãn')),
+                ),
+                const SizedBox(height: 6),
+                TagPicker(
+                  tags: widget.tags,
+                  selectedIds: _tagIds,
+                  onChanged: (ids) => setState(() => _tagIds = ids),
+                ),
+                const SizedBox(height: 12),
                 Text(
                   context.tr(
                     'Lọc và sắp xếp theo số tiền gốc trong ví. Chọn tiền tệ để so sánh cùng đơn vị.',
@@ -461,6 +493,7 @@ class _AdvancedFiltersDialogState extends State<_AdvancedFiltersDialog> {
                 'startDate': _start,
                 'endDate': _end,
                 'currency': _currency,
+                'tagIds': _tagIds.toList(),
                 'minAmount': context.parseAmount(_min.text),
                 'maxAmount': context.parseAmount(_max.text),
               }),

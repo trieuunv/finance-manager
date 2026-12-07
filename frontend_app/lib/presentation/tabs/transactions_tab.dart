@@ -17,9 +17,13 @@ import '../../core/services/storage_service.dart';
 import '../../data/models/category_model.dart';
 import '../../data/models/transaction_model.dart';
 import '../../data/models/wallet_model.dart';
+import '../../data/models/tag_model.dart';
 import '../../data/services/category_api_service.dart';
 import '../../data/services/transaction_api_service.dart';
 import '../../data/services/wallet_api_service.dart';
+import '../../data/services/tag_api_service.dart';
+import '../screens/tags_screen.dart';
+import '../widgets/tag_picker.dart';
 import '../widgets/add_transaction_modal.dart';
 
 class TransactionsTab extends StatefulWidget {
@@ -39,6 +43,7 @@ class _TransactionsTabState extends State<TransactionsTab>
   List<TransactionModel> _transactions = [];
   List<WalletModel> _wallets = [];
   List<CategoryModel> _categories = [];
+  List<TagModel> _tags = [];
 
   TransactionFilters _filters = const TransactionFilters();
   Timer? _searchDebounce;
@@ -72,7 +77,7 @@ class _TransactionsTabState extends State<TransactionsTab>
   Future<void> _loadInitialData() async {
     _searchDebounce?.cancel();
     final generation = ++_loadGeneration;
-    final filters = _filters;
+    var filters = _filters;
     setState(() {
       _isLoading = true;
       _loadError = null;
@@ -82,6 +87,22 @@ class _TransactionsTabState extends State<TransactionsTab>
       if (token == null) throw AppFailure(FailureKind.authentication);
       final walletRes = await WalletApiService.getWallets(token);
       final catRes = await CategoryApiService.getCategories(token);
+      List<TagModel> tags = [];
+      var tagsLoaded = false;
+      try {
+        tags = await TagApiService.getTags(token);
+        tagsLoaded = true;
+      } catch (_) {
+        // Tag support is optional for loading the transaction list.
+      }
+      final availableTagIds = tags.map((tag) => tag.id).toSet();
+      if (tagsLoaded &&
+          filters.tagIds.any((id) => !availableTagIds.contains(id))) {
+        filters = filters.change({
+          'tagIds': filters.tagIds.where(availableTagIds.contains).toList(),
+        });
+        _filters = filters;
+      }
       final txs = await TransactionApiService.getTransactions(
         token: token,
         filters: filters,
@@ -91,6 +112,7 @@ class _TransactionsTabState extends State<TransactionsTab>
       setState(() {
         _wallets = walletRes.wallets;
         _categories = catRes;
+        _tags = tags;
         _transactions = txs;
         _isLoading = false;
       });
@@ -105,6 +127,40 @@ class _TransactionsTabState extends State<TransactionsTab>
   }
 
   Future<void> _fetchTransactions() => _loadInitialData();
+
+  Future<void> _openTagManagement() async {
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => const TagsScreen()));
+    if (mounted) await _loadInitialData();
+  }
+
+  Future<void> _editTransactionTags(TransactionModel transaction) async {
+    final selected = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => TagSelectionDialog(
+        tags: _tags,
+        selectedIds: transaction.tags.map((tag) => tag.id).toList(),
+      ),
+    );
+    if (selected == null) return;
+    try {
+      final token = await StorageService.getToken();
+      if (token == null) throw const AppFailure(FailureKind.authentication);
+      await TransactionApiService.updateTransactionTags(
+        token: token,
+        id: transaction.id,
+        tagIds: selected,
+      );
+      FinanceChanges.publish();
+      await _loadInitialData();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(errorMessage(context, error))));
+      }
+    }
+  }
 
   Future<void> _deleteTransaction(String id) async {
     final token = await StorageService.getToken();
@@ -305,7 +361,9 @@ class _TransactionsTabState extends State<TransactionsTab>
             filters: _filters,
             wallets: _wallets,
             categories: _categories,
+            tags: _tags,
             onChanged: _changeFilters,
+            onManageTags: _openTagManagement,
           ),
 
           // Transactions List
@@ -447,32 +505,99 @@ class _TransactionsTabState extends State<TransactionsTab>
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            subtitle: Text(
-                              context.tr('Ví: {0}\nNgày: {1}{2}', [
-                                tx.wallet?.name ?? '',
-                                dateStr,
-                                tx.note != null && tx.note!.isNotEmpty
-                                    ? context.tr('\nGhi chú: {0}', [tx.note])
-                                    : '',
-                              ]),
-                              style: TextStyle(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                                fontSize: 12,
-                              ),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  context.tr('Ví: {0}\nNgày: {1}{2}', [
+                                    tx.wallet?.name ?? '',
+                                    dateStr,
+                                    tx.note != null && tx.note!.isNotEmpty
+                                        ? context.tr('\nGhi chú: {0}', [
+                                            tx.note,
+                                          ])
+                                        : '',
+                                  ]),
+                                  style: TextStyle(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                if (tx.tags.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 5,
+                                    runSpacing: 3,
+                                    children: tx.tags
+                                        .map(
+                                          (tag) => Chip(
+                                            label: Text(
+                                              tag.name,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                            backgroundColor: tagColor(tag.color)
+                                                .withValues(alpha: .18),
+                                            side: BorderSide(
+                                              color: tagColor(tag.color)
+                                                  .withValues(alpha: .6),
+                                            ),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            materialTapTargetSize:
+                                                MaterialTapTargetSize
+                                                    .shrinkWrap,
+                                          ),
+                                        )
+                                        .toList(),
+                                  ),
+                                ],
+                              ],
                             ),
-                            trailing: Text(
-                              '${isExpense
-                                  ? '-'
-                                  : isTransfer
-                                  ? ''
-                                  : '+'}${context.money(tx.amount, currency: tx.wallet?.currency)}',
-                              style: TextStyle(
-                                color: color,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '${isExpense
+                                        ? '-'
+                                        : isTransfer
+                                        ? ''
+                                        : '+'}${context.money(tx.amount, currency: tx.wallet?.currency)}',
+                                    style: TextStyle(
+                                      color: color,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
+                                    textAlign: TextAlign.end,
+                                  ),
+                                ),
+                                PopupMenuButton<String>(
+                                  tooltip: context.tr('Tùy chọn giao dịch'),
+                                  onSelected: (value) {
+                                    if (value == 'tags')
+                                      _editTransactionTags(tx);
+                                    if (value == 'edit' && isTransfer)
+                                      _editTransfer(tx);
+                                  },
+                                  itemBuilder: (_) => [
+                                    PopupMenuItem(
+                                      value: 'tags',
+                                      child: Text(context.tr('Sửa nhãn')),
+                                    ),
+                                    if (isTransfer)
+                                      PopupMenuItem(
+                                        value: 'edit',
+                                        child: Text(
+                                          context.tr('Chỉnh sửa chuyển khoản'),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
                             ),
                             onTap: isTransfer ? () => _editTransfer(tx) : null,
                           ),

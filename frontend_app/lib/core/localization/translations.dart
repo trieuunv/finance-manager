@@ -2,6 +2,24 @@ import 'admin_translations.dart';
 
 // Shared source-message catalog for Vietnamese and English.
 const englishTranslations = <String, String>{
+  'Nhãn': 'Tags',
+  'Chọn nhãn giao dịch': 'Choose transaction tags',
+  'Lọc theo nhãn': 'Filter by tags',
+  'Nhãn ({0})': 'Tags ({0})',
+  'Quản lý nhãn': 'Manage tags',
+  'Tạo nhãn': 'Create tag',
+  'Chỉnh sửa nhãn': 'Edit tag',
+  'Màu nhãn': 'Tag color',
+  'Tên nhãn': 'Tag name',
+  'Tên nhãn không được để trống': 'Tag name cannot be empty',
+  'Chưa có nhãn. Hãy tạo nhãn trước.': 'No tags yet. Create a tag first.',
+  'Bạn chưa tạo nhãn nào': 'You have not created any tags yet',
+  'Được dùng trong {0} giao dịch': 'Used in {0} transactions',
+  'Xóa nhãn?': 'Delete tag?',
+  'Nhãn sẽ bị gỡ khỏi {0} giao dịch. Các giao dịch vẫn được giữ lại.': 'The tag will be removed from {0} transactions. The transactions will remain.',
+  'Sửa nhãn': 'Edit tags',
+  'Tùy chọn giao dịch': 'Transaction options',
+  'Chỉnh sửa chuyển khoản': 'Edit transfer',
   'Báo cáo chưa đầy đủ do thiếu tỷ giá: {0}':
       'Report is incomplete because exchange rates are missing: {0}',
   'Báo cáo tháng chưa đầy đủ do thiếu tỷ giá: {0}': 'This month’s report is incomplete because exchange rates are missing: {0}',

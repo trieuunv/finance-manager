@@ -75,6 +75,7 @@ class TransactionApiService {
     String? toWalletId,
     DateTime? transactionDate,
     String? note,
+    List<String> tagIds = const [],
   }) async {
     final response = await ApiClient.shared.post(
       Uri.parse(ApiConstants.transactions),
@@ -89,6 +90,7 @@ class TransactionApiService {
         'transactionDate': (transactionDate ?? DateTime.now())
             .toIso8601String(),
         'note': note,
+        'tagIds': tagIds,
       }),
     );
 
@@ -145,6 +147,22 @@ class TransactionApiService {
       throw Exception(
         data['message'] ?? 'Không thể cập nhật giao dịch chuyển tiền',
       );
+    }
+  }
+
+  static Future<void> updateTransactionTags({
+    required String token,
+    required String id,
+    required List<String> tagIds,
+  }) async {
+    final response = await ApiClient.shared.patch(
+      Uri.parse('${ApiConstants.transactions}/$id'),
+      headers: ApiHeaders.auth(token),
+      body: jsonEncode({'tagIds': tagIds}),
+    );
+    if (response.statusCode != 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      throw Exception(data['message'] ?? 'Không thể cập nhật nhãn giao dịch');
     }
   }
 }
