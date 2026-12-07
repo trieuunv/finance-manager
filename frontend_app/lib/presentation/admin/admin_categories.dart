@@ -6,6 +6,7 @@ import '../../data/models/category_model.dart';
 import '../../data/services/admin_api_service.dart';
 import '../widgets/adaptive_tile.dart';
 import 'admin_widgets.dart';
+import 'admin_change_history.dart';
 
 class AdminCategories extends StatefulWidget {
   final AdminIdentity identity;
@@ -367,6 +368,17 @@ class _AdminCategoriesState extends State<AdminCategories> {
                                 ]),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
+                        if (widget.identity.can('audit:read'))
+                          TextButton.icon(
+                            onPressed: () => showAdminChangeHistory(
+                              context,
+                              targetType: 'CATEGORY',
+                              targetId: item.id,
+                              onAccessError: widget.onAccessError,
+                            ),
+                            icon: const Icon(Icons.history),
+                            label: Text(context.tr('Lịch sử thay đổi')),
+                          ),
                       ],
                     ),
                     trailing: widget.identity.can('categories:manage')

@@ -6,6 +6,7 @@ import '../../data/models/admin_models.dart';
 import '../../data/models/service_request.dart';
 import '../../data/services/requests_api_service.dart';
 import '../admin/admin_widgets.dart';
+import '../admin/admin_change_history.dart';
 import '../widgets/adaptive_tile.dart';
 
 const requestTypes = {
@@ -126,6 +127,7 @@ class _RequestsPanelState extends State<RequestsPanel> {
         id: request.id,
         admin: _admin,
         canManage: widget.identity?.can('requests:manage') ?? false,
+        canReadAudit: widget.identity?.can('audit:read') ?? false,
         revision: widget.revision,
         onAccessError: widget.onAccessError,
         onChanged: widget.onChanged,
@@ -286,7 +288,7 @@ Widget _dropdown(
 
 class _RequestDetails extends StatefulWidget {
   final String id;
-  final bool admin, canManage;
+  final bool admin, canManage, canReadAudit;
   final int revision;
   final AdminAccessCheck onAccessError;
   final Future<void> Function(AdminMutationOutcome?) onChanged;
@@ -294,6 +296,7 @@ class _RequestDetails extends StatefulWidget {
     required this.id,
     required this.admin,
     required this.canManage,
+    required this.canReadAudit,
     required this.revision,
     required this.onAccessError,
     required this.onChanged,
@@ -448,6 +451,20 @@ class _RequestDetailsState extends State<_RequestDetails> {
       ),
     ),
     actions: [
+      if (widget.canReadAudit)
+        TextButton.icon(
+          onPressed: () => showAdminChangeHistory(
+            context,
+            targetType: 'SERVICE_REQUEST',
+            targetId: widget.id,
+            onAccessError: (error) async {
+              if (mounted) Navigator.pop(context);
+              return widget.onAccessError(error);
+            },
+          ),
+          icon: const Icon(Icons.history),
+          label: Text(context.tr('Lịch sử thay đổi')),
+        ),
       TextButton(
         onPressed: () => setState(() => _revision++),
         child: Text(context.tr('Làm mới')),

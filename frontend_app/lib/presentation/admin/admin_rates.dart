@@ -7,6 +7,7 @@ import '../../data/models/admin_models.dart';
 import '../../data/services/admin_api_service.dart';
 import '../widgets/adaptive_tile.dart';
 import 'admin_widgets.dart';
+import 'admin_change_history.dart';
 
 double? parseAdminRate(BuildContext context, String text) {
   final english = context.formatLocale == 'en_US', value = text.trim();
@@ -315,6 +316,17 @@ class _AdminRatesState extends State<AdminRates> {
                               context.date(rate.effectiveDate),
                             ]),
                           ),
+                          if (widget.identity.can('audit:read'))
+                            TextButton.icon(
+                              onPressed: () => showAdminChangeHistory(
+                                context,
+                                targetType: 'EXCHANGE_RATE',
+                                targetId: rate.id,
+                                onAccessError: widget.onAccessError,
+                              ),
+                              icon: const Icon(Icons.history),
+                              label: Text(context.tr('Lịch sử thay đổi')),
+                            ),
                         ],
                       ),
                       trailing: widget.identity.can('rates:manage')

@@ -106,7 +106,7 @@ class NotificationCoordinator {
     final allowed = ['granted', 'provisional'].contains(permissionState);
     if (allowed) { try { token = await firebase.token(); } catch (_) { /* APNs/FCM may not be configured yet. */ } }
     final installation = await installationId();
-    await request('device', method: 'PUT', body: {'installationId': installation, 'platform': platform, 'permission': _initialized ? permissionState : 'unsupported', if (token != null) 'token': token});
+    await request('device', method: 'PUT', body: {'installationId': installation, 'platform': platform, 'permission': _initialized ? permissionState : 'unsupported', 'token': ?token});
     if (owner != userId || epoch != _syncEpoch) return;
     if (_initialized) {
       await gateway.cancelPending();
@@ -202,8 +202,11 @@ class NotificationCoordinator {
       await sync();
       final inbox = await request('inbox') as Map;
       final event = (inbox['items'] as List).cast<Map>().where((item) => item['eventKey'] == key).firstOrNull;
-      if (event != null && event['canNotify'] == true && event['readAt'] == null && !DateTime.parse(event['deliverAt'] as String).isAfter(DateTime.now())) onForegroundAlert?.call();
-      else _foregroundKeys.remove(key);
+      if (event != null && event['canNotify'] == true && event['readAt'] == null && !DateTime.parse(event['deliverAt'] as String).isAfter(DateTime.now())) {
+        onForegroundAlert?.call();
+      } else {
+        _foregroundKeys.remove(key);
+      }
     } catch (_) { /* No unverified push payload is ever displayed directly. */ }
   }
   Future<void> clearLocal() async {

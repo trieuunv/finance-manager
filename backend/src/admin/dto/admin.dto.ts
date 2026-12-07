@@ -86,13 +86,13 @@ export class RecurringMonitorQueryDto extends PageDto {
 }
 export class AdminRatesQueryDto extends PageDto {
   @IsOptional()
-  @Transform(({ value }) =>
+  @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toUpperCase() : value,
   )
   @Matches(/^[A-Z]{3}$/)
   from?: string;
   @IsOptional()
-  @Transform(({ value }) =>
+  @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toUpperCase() : value,
   )
   @Matches(/^[A-Z]{3}$/)
@@ -133,6 +133,7 @@ export class SystemCategoriesQueryDto extends PageDto {
 }
 export class AuditQueryDto extends PageDto {
   @IsOptional()
+  @Transform(trim)
   @IsString()
   @Length(1, 100)
   actorId?: string;
@@ -140,9 +141,37 @@ export class AuditQueryDto extends PageDto {
   @IsIn(['USER', 'CATEGORY', 'EXCHANGE_RATE', 'SERVICE_REQUEST'])
   targetType?: string;
   @IsOptional()
+  @Transform(trim)
   @IsString()
   @Length(1, 100)
   targetId?: string;
+  @IsOptional()
+  @IsIn([
+    'USER_ROLE_CHANGED',
+    'USER_STATUS_CHANGED',
+    'USER_PROFILE_UPDATED',
+    'USER_SESSIONS_REVOKED',
+    'SYSTEM_CATEGORY_CREATED',
+    'SYSTEM_CATEGORY_UPDATED',
+    'EXCHANGE_RATE_UPDATED',
+    'SERVICE_REQUEST_UPDATED',
+    'SUPER_ADMIN_BOOTSTRAPPED',
+  ])
+  action?: string;
+  @IsOptional()
+  @IsIn(['ADMIN', 'SUPER_ADMIN'])
+  actorRole?: UserRole;
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  startDate?: string;
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  endDate?: string;
+  @IsOptional()
+  @IsIn(['newest', 'oldest'])
+  sort: 'newest' | 'oldest' = 'newest';
 }
 export class AdminReasonDto {
   @Transform(trim)

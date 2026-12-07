@@ -18,20 +18,20 @@ Color adminCategoryColor(String value) {
   return Color(int.tryParse(hex, radix: 16) ?? 0xFF0369A1);
 }
 
-String adminActionLabel(BuildContext context, String action) => context.tr(
-  const {
-        'USER_ROLE_CHANGED': 'Đổi vai trò tài khoản',
-        'USER_STATUS_CHANGED': 'Đổi trạng thái tài khoản',
-        'USER_PROFILE_UPDATED': 'Cập nhật hồ sơ tài khoản',
-        'SERVICE_REQUEST_UPDATED': 'Cập nhật yêu cầu người dùng',
-        'USER_SESSIONS_REVOKED': 'Thu hồi phiên đăng nhập',
-        'SYSTEM_CATEGORY_CREATED': 'Tạo danh mục hệ thống',
-        'SYSTEM_CATEGORY_UPDATED': 'Cập nhật danh mục hệ thống',
-        'EXCHANGE_RATE_UPDATED': 'Cập nhật tỷ giá',
-        'SUPER_ADMIN_BOOTSTRAPPED': 'Khởi tạo quản trị viên',
-      }[action] ??
-      action,
-);
+const adminAuditActions = <String, String>{
+  'USER_ROLE_CHANGED': 'Đổi vai trò tài khoản',
+  'USER_STATUS_CHANGED': 'Đổi trạng thái tài khoản',
+  'USER_PROFILE_UPDATED': 'Cập nhật hồ sơ tài khoản',
+  'SERVICE_REQUEST_UPDATED': 'Cập nhật yêu cầu người dùng',
+  'USER_SESSIONS_REVOKED': 'Thu hồi phiên đăng nhập',
+  'SYSTEM_CATEGORY_CREATED': 'Tạo danh mục hệ thống',
+  'SYSTEM_CATEGORY_UPDATED': 'Cập nhật danh mục hệ thống',
+  'EXCHANGE_RATE_UPDATED': 'Cập nhật tỷ giá',
+  'SUPER_ADMIN_BOOTSTRAPPED': 'Khởi tạo quản trị viên',
+};
+
+String adminActionLabel(BuildContext context, String action) =>
+    context.tr(adminAuditActions[action] ?? action);
 
 class AdminBadge extends StatelessWidget {
   final String value;

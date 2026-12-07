@@ -578,10 +578,12 @@ class _TransactionsTabState extends State<TransactionsTab>
                                 PopupMenuButton<String>(
                                   tooltip: context.tr('Tùy chọn giao dịch'),
                                   onSelected: (value) {
-                                    if (value == 'tags')
+                                    if (value == 'tags') {
                                       _editTransactionTags(tx);
-                                    if (value == 'edit' && isTransfer)
+                                    }
+                                    if (value == 'edit' && isTransfer) {
                                       _editTransfer(tx);
+                                    }
                                   },
                                   itemBuilder: (_) => [
                                     PopupMenuItem(

@@ -189,6 +189,11 @@ class AdminApiService {
     String? targetType,
     String? targetId,
     String? actorId,
+    String? action,
+    String? actorRole,
+    String? startDate,
+    String? endDate,
+    String sort = 'newest',
   }) async => AdminPage.fromJson(
     await request(
       'admin/audit-logs',
@@ -198,6 +203,11 @@ class AdminApiService {
         'targetType': targetType,
         'targetId': targetId?.trim(),
         'actorId': actorId?.trim(),
+        'action': action,
+        'actorRole': actorRole,
+        'startDate': startDate,
+        'endDate': endDate,
+        'sort': sort,
       },
     ),
     AdminAuditEntry.fromJson,

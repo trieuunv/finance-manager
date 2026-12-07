@@ -32,6 +32,7 @@ describe('TagsService', () => {
   });
 
   it('trims tag names and rejects blank values', async () => {
+    prisma.tag.findFirst.mockResolvedValueOnce(null);
     await service.create('u1', { name: '  Travel  ' } as any);
     expect(prisma.tag.create.mock.calls[0][0].data.name).toBe('Travel');
     await expect(service.create('u1', { name: '   ' } as any)).rejects.toThrow(BadRequestException);

@@ -121,19 +121,21 @@ class _WalletTransferModalState extends State<WalletTransferModal> {
         toCurrency: to.currency,
         date: _transferDate,
       );
-      if (mounted)
+      if (mounted) {
         setState(() {
           _quote = quote;
           _quoteLoading = false;
           _quoteError = null;
         });
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _quote = null;
           _quoteLoading = false;
           _quoteError = errorMessage(context, error);
         });
+      }
     }
   }
 

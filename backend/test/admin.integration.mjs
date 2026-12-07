@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { verifyRequests } from './requests.cases.mjs';
+import { verifyAdminAudit } from './admin-audit.cases.mjs';
 const require = createRequire(import.meta.url);
 try {
   process.loadEnvFile('.env');
@@ -91,6 +92,14 @@ try {
     'prisma/schema.prisma',
     '--file',
     'prisma/migrations/20261207000000_service_requests/migration.sql',
+  ]);
+  prismaCommand([
+    'db',
+    'execute',
+    '--schema',
+    'prisma/schema.prisma',
+    '--file',
+    'prisma/migrations/20261208000000_admin_audit_history/migration.sql',
   ]);
   const migrated = await database.user.findUnique({
     where: { id: 'legacy-admin-candidate' },
@@ -1165,6 +1174,19 @@ try {
     { name: 'Transport', isArchived: true, reason: 'Retire old template' },
     'PATCH',
   );
+  const childHistory = await ok(
+    `admin/audit-logs?targetType=CATEGORY&targetId=${child.id}&action=SYSTEM_CATEGORY_UPDATED`,
+    admin,
+  );
+  assert.ok(
+    childHistory.data.some(
+      (entry) =>
+        entry.before.isArchived === false &&
+        entry.after.isArchived === true &&
+        entry.after.sourceCategoryId === parent.id &&
+        entry.reason === 'Retire old template',
+    ),
+  );
   assert.equal(
     (await database.category.findUnique({ where: { id: child.id } }))
       .isArchived,
@@ -1489,6 +1511,16 @@ try {
     ).status,
     400,
   );
+
+  stage =
+    'audit search, UTC boundaries, pagination, permissions and append-only storage';
+  await verifyAdminAudit({
+    database,
+    call,
+    admin,
+    superAdmin,
+    ordinary: member,
+  });
 
   stage =
     'concurrent role changes preserve an active SUPER_ADMIN and stale privileges fail';

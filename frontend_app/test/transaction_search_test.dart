@@ -268,6 +268,7 @@ void main() {
       expect(queries.last, expected);
       expect(find.text('coffee'), findsOneWidget);
 
+      await tester.ensureVisible(find.byTooltip('Saved searches'));
       await tester.tap(find.byTooltip('Saved searches'));
       await loaded(tester);
       await tester.tap(find.byType(PopupMenuButton<String>));

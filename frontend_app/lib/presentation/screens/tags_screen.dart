@@ -5,6 +5,7 @@ import '../../core/services/finance_changes.dart';
 import '../../core/services/storage_service.dart';
 import '../../data/models/tag_model.dart';
 import '../../data/services/tag_api_service.dart';
+import '../widgets/tag_picker.dart' show tagColor;
 
 class TagsScreen extends StatefulWidget {
   const TagsScreen({super.key});
@@ -29,9 +30,10 @@ class _TagsScreenState extends State<TagsScreen> {
   bool _loading = true;
   String? _error;
 
-  Future<String> _token() async =>
-      await StorageService.getToken() ??
-      (throw StateError(context.tr('Vui lòng đăng nhập lại')));
+  Future<String> _token() async {
+    final message = context.tr('Vui lòng đăng nhập lại');
+    return await StorageService.getToken() ?? (throw StateError(message));
+  }
 
   @override
   void initState() {
@@ -46,17 +48,19 @@ class _TagsScreenState extends State<TagsScreen> {
     });
     try {
       final tags = await TagApiService.getTags(await _token());
-      if (mounted)
+      if (mounted) {
         setState(() {
           _tags = tags;
           _loading = false;
         });
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = error.toString();
           _loading = false;
         });
+      }
     }
   }
 

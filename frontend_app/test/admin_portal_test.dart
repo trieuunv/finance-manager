@@ -22,6 +22,8 @@ import 'package:frontend_app/presentation/screens/admin_portal_screen.dart';
 import 'package:frontend_app/presentation/screens/home_screen.dart';
 import 'package:frontend_app/presentation/screens/requests_screen.dart';
 import 'package:frontend_app/presentation/admin/admin_rates.dart';
+import 'package:frontend_app/presentation/admin/admin_audit.dart';
+import 'package:frontend_app/presentation/admin/admin_change_history.dart';
 import 'package:frontend_app/presentation/admin/admin_widgets.dart';
 import 'package:frontend_app/presentation/admin/admin_user_details.dart';
 import 'package:frontend_app/data/models/admin_models.dart';
@@ -484,7 +486,11 @@ class PortalFixture {
                     (query['targetId'] == null ||
                         row['targetId'] == query['targetId']) &&
                     (query['actorId'] == null ||
-                        row['actorId'] == query['actorId']),
+                        row['actorId'] == query['actorId']) &&
+                    (query['action'] == null ||
+                        row['action'] == query['action']) &&
+                    (query['actorRole'] == null ||
+                        row['actorRole'] == query['actorRole']),
               )
               .toList(),
           request,
@@ -697,6 +703,210 @@ void main() {
     ApiClient.onSessionExpired = null;
   });
 
+  test(
+    'audit queries preserve UTC date boundaries and exact filters',
+    () async {
+      await AdminApiService.audit(
+        page: 2,
+        actorId: ' self ',
+        targetId: ' member ',
+        targetType: 'USER',
+        action: 'USER_ROLE_CHANGED',
+        actorRole: 'SUPER_ADMIN',
+        startDate: '2026-12-01',
+        endDate: '2026-12-07',
+        sort: 'oldest',
+      );
+      expect(
+        fixture.calls.last.url.queryParameters,
+        containsPair('startDate', '2026-12-01'),
+      );
+      expect(
+        fixture.calls.last.url.queryParameters,
+        containsPair('endDate', '2026-12-07'),
+      );
+      expect(
+        fixture.calls.last.url.queryParameters,
+        containsPair('actorId', 'self'),
+      );
+      expect(
+        fixture.calls.last.url.queryParameters,
+        containsPair('targetId', 'member'),
+      );
+      expect(
+        fixture.calls.last.url.queryParameters,
+        containsPair('action', 'USER_ROLE_CHANGED'),
+      );
+      expect(
+        fixture.calls.last.url.queryParameters,
+        containsPair('actorRole', 'SUPER_ADMIN'),
+      );
+      expect(
+        fixture.calls.last.url.queryParameters,
+        containsPair('sort', 'oldest'),
+      );
+    },
+  );
+  testWidgets('audit filters reset pagination and reset visible controls', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    fixture.events.addAll([
+      for (var i = 0; i < 22; i++) {...fixture.events.first, 'id': 'extra-$i'},
+    ]);
+    await tester.pumpWidget(
+      app(
+        child: Scaffold(
+          body: AdminAudit(revision: 0, onAccessError: (_) async => false),
+        ),
+      ),
+    );
+    await loaded(tester);
+    await tester.ensureVisible(find.text('Next'));
+    await tester.tap(find.text('Next'));
+    await loaded(tester);
+    expect(fixture.calls.last.url.queryParameters['page'], '2');
+    await tester.ensureVisible(find.text('All actions'));
+    await tester.tap(find.text('All actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Account role changed').last);
+    await loaded(tester);
+    expect(fixture.calls.last.url.queryParameters['page'], '1');
+    expect(
+      fixture.calls.last.url.queryParameters['action'],
+      'USER_ROLE_CHANGED',
+    );
+    await tester.tap(find.text('All roles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SUPER_ADMIN').last);
+    await loaded(tester);
+    expect(fixture.calls.last.url.queryParameters['actorRole'], 'SUPER_ADMIN');
+    await tester.tap(find.text('Newest first'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Oldest first').last);
+    await loaded(tester);
+    expect(fixture.calls.last.url.queryParameters['sort'], 'oldest');
+    await tester.tap(find.text('Reset'));
+    await loaded(tester);
+    expect(find.text('All actions'), findsOneWidget);
+    expect(find.text('All roles'), findsOneWidget);
+    expect(find.text('Newest first'), findsOneWidget);
+    expect(
+      fixture.calls.last.url.queryParameters.containsKey('action'),
+      isFalse,
+    );
+    expect(
+      fixture.calls.last.url.queryParameters.containsKey('actorRole'),
+      isFalse,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets(
+    'target history paginates and shows before/after on a small screen',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      fixture.events.addAll([
+        for (var i = 0; i < 6; i++) {...fixture.events.first, 'id': 'extra-$i'},
+      ]);
+      await tester.pumpWidget(
+        app(
+          scale: 1.8,
+          child: AdminChangeHistory(
+            targetType: 'USER',
+            targetId: 'member',
+            onAccessError: (_) async => false,
+          ),
+        ),
+      );
+      await loaded(tester);
+      await tester.tap(find.text('Account role changed').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Event ID: e1'), findsOneWidget);
+      expect(find.text('Before'), findsOneWidget);
+      expect(find.text('After'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await screenshot(tester, 'audit-history-mobile');
+      await tester.ensureVisible(find.text('Next'));
+      await tester.tap(find.text('Next'));
+      await loaded(tester);
+      final query = fixture.calls.last.url.queryParameters;
+      expect(query['targetType'], 'USER');
+      expect(query['targetId'], 'member');
+      expect(query['page'], '2');
+      expect(query['limit'], '5');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'entity history links scope results and remove dialogs on access loss',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      fixture.events.addAll([
+        for (var i = 0; i < 7; i++)
+          {
+            ...fixture.events.first,
+            'id': 'category-$i',
+            'targetType': 'CATEGORY',
+            'targetId': 'root',
+            'action': 'SYSTEM_CATEGORY_UPDATED',
+          },
+      ]);
+      await tester.pumpWidget(app());
+      await loaded(tester);
+      await section(tester, 'Exchange rates');
+      await tester.tap(find.text('Change history'));
+      await loaded(tester);
+      expect(
+        fixture.calls.last.url.queryParameters['targetType'],
+        'EXCHANGE_RATE',
+      );
+      expect(fixture.calls.last.url.queryParameters['targetId'], 'rate');
+      expect(find.text('No matching activity.'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await section(tester, 'Support and personal data');
+      await tester.tap(find.text('Request fixture 0'));
+      await loaded(tester);
+      await tester.tap(find.text('Change history'));
+      await loaded(tester);
+      expect(
+        fixture.calls.last.url.queryParameters['targetType'],
+        'SERVICE_REQUEST',
+      );
+      expect(fixture.calls.last.url.queryParameters['targetId'], 'request-0');
+      await tester.tap(find.text('Close').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await section(tester, 'System categories');
+      await tester.tap(find.text('Change history').first);
+      await loaded(tester);
+      expect(fixture.calls.last.url.queryParameters['targetType'], 'CATEGORY');
+      expect(fixture.calls.last.url.queryParameters['targetId'], 'root');
+      fixture.allowed = false;
+      await tester.ensureVisible(find.text('Next').last);
+      await tester.tap(find.text('Next').last);
+      await loaded(tester);
+      expect(find.byType(AdminChangeHistory), findsNothing);
+      expect(find.text('Food template'), findsNothing);
+      expect(
+        find.text('You do not have permission for this administrative action'),
+        findsWidgets,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets(
     'request queue filters, paginates, responds and rejects stale writes',
     (tester) async {
@@ -944,6 +1154,12 @@ void main() {
           await screenshot(
             tester,
             width < 600 ? 'monitoring-mobile' : 'monitoring-desktop',
+          );
+        }
+        if (name == 'Admin audit log') {
+          await screenshot(
+            tester,
+            width < 600 ? 'audit-mobile' : 'audit-desktop',
           );
         }
       }

@@ -1,5 +1,16 @@
 // Administrative interface messages.
 const adminEnglishTranslations = <String, String>{
+  'Hành động': 'Action',
+  'Thứ tự sự kiện': 'Event order',
+  'Tất cả hành động': 'All actions',
+  'Vai trò người thực hiện': 'Actor role',
+  'Khoảng ngày ghi nhận (UTC)': 'Event date range (UTC)',
+  'Lịch sử thay đổi': 'Change history',
+  'ID sự kiện: {0}': 'Event ID: {0}',
+  'ID người xử lý': 'Assigned operator ID',
+  'Phiên bản': 'Version',
+  'Đã cập nhật phản hồi': 'Response updated',
+  'ID danh mục gây thay đổi': 'Source category ID',
   'Hỗ trợ và dữ liệu cá nhân': 'Support and personal data',
   'Yêu cầu của tôi': 'My requests',
   'Hỗ trợ': 'Support',
