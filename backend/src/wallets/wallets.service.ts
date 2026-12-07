@@ -7,6 +7,7 @@ import { WalletType, TransactionType } from '@prisma/client';
 import { serializeWallet } from '../common/utils/serialize';
 import { convertAmount, ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { roundCurrency } from '../common/utils/currencies';
+import { validateOwnedTagIds } from '../tags/tag-ownership';
 
 @Injectable()
 export class WalletsService {
@@ -152,9 +153,11 @@ export class WalletsService {
       throw new BadRequestException('Vui lòng chỉ định ví nguồn và ví đích');
     }
     if (!dto.requestId) throw new BadRequestException('Thiếu mã yêu cầu chuyển khoản');
+    await validateOwnedTagIds(this.prisma, userId, dto.tagIds);
 
     const previous = await this.prisma.transaction.findUnique({
       where: { transferRequestId: dto.requestId },
+      include: { tags: { where: { tag: { userId } }, select: { tagId: true } } },
     });
     if (previous) return this.replayTransfer(userId, dto, fromId, toId, previous);
 
@@ -218,6 +221,9 @@ export class WalletsService {
           transferRequestId: dto.requestId,
           transactionDate: transferDate,
           note: dto.note || `Chuyển từ ${fromWallet.name} sang ${toWallet.name}`,
+          tags: dto.tagIds?.length
+            ? { create: dto.tagIds.map((tagId) => ({ tagId })) }
+            : undefined,
         },
       });
       const [updatedFrom, updatedTo] = await Promise.all([
@@ -230,6 +236,7 @@ export class WalletsService {
       if ((error as { code?: string })?.code === 'P2002') {
         const replay = await this.prisma.transaction.findUnique({
           where: { transferRequestId: dto.requestId },
+          include: { tags: { where: { tag: { userId } }, select: { tagId: true } } },
         });
         if (replay) return this.replayTransfer(userId, dto, fromId, toId, replay);
       }
@@ -268,11 +275,16 @@ export class WalletsService {
     ]);
     if (!from || !to) throw new NotFoundException('Một trong các ví chuyển không hợp lệ');
     const expectedNote = dto.note || `Chuyển từ ${from.name} sang ${to.name}`;
+    const expectedTags = [...(dto.tagIds ?? [])].sort();
+    const savedTags = ((previous.tags ?? []) as { tagId: string }[])
+      .map((link) => link.tagId)
+      .sort();
     const sameRequest = previous.userId === userId &&
       previous.walletId === fromId &&
       previous.destinationWalletId === toId &&
       Number(previous.amount) === roundCurrency(dto.amount, from.currency) &&
       Number(previous.transferFee ?? 0) === roundCurrency(dto.transferFee || 0, from.currency) &&
+      JSON.stringify(savedTags) === JSON.stringify(expectedTags) &&
       (!dto.transferDate || new Date(previous.transactionDate).getTime() === new Date(dto.transferDate).getTime()) &&
       previous.note === expectedNote;
     if (!sameRequest) throw new ConflictException('Mã yêu cầu đã được dùng cho giao dịch khác');
