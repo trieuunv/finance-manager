@@ -577,4 +577,66 @@ const englishTranslations = <String, String>{
   "Ẩn số tiền trên toàn ứng dụng": "Hide amounts throughout the app",
   "⚠️ Cảnh báo đỏ (≥ 100%)": "⚠️ Over budget (≥ 100%)",
   "⚡ Cảnh báo vàng (≥ 80%)": "⚡ Budget warning (≥ 80%)",
+  "Mục tiêu tiết kiệm": "Savings goals",
+  "Tạo mục tiêu": "Create goal",
+  "Chỉnh sửa mục tiêu": "Edit goal",
+  "Tên mục tiêu": "Goal name",
+  "Vui lòng nhập tên mục tiêu": "Enter a goal name",
+  "Số tiền mục tiêu": "Target amount",
+  "Số tiền tích lũy ban đầu": "Opening savings",
+  "Số tiền ban đầu là tiền đã để dành, không trừ từ ví.":
+      "Opening savings are money already set aside and do not debit a wallet.",
+  "Chọn ngày mục tiêu (tùy chọn)": "Choose target date (optional)",
+  "Xóa ngày mục tiêu": "Clear target date",
+  "Đang thực hiện": "In progress",
+  "Đã hoàn thành": "Achieved",
+  "Đã hủy": "Cancelled",
+  "Tích lũy cho những kế hoạch của bạn": "Save for your plans",
+  "Chưa có mục tiêu tiết kiệm. Tạo mục tiêu để bắt đầu.":
+      "No savings goals yet. Create one to get started.",
+  "Không có mục tiêu trong trạng thái này.": "No goals with this status.",
+  "Tiến độ tiết kiệm": "Savings progress",
+  "Ngày mục tiêu: {0}": "Target date: {0}",
+  "Đã qua ngày mục tiêu": "Past the target date",
+  "Chi tiết mục tiêu": "Goal details",
+  "Xóa mục tiêu?": "Delete goal?",
+  "Hủy mục tiêu?": "Cancel goal?",
+  "Tiếp tục mục tiêu?": "Resume goal?",
+  "Mục tiêu chưa có tiền và lịch sử sẽ được xóa.":
+      "This empty goal will be deleted.",
+  "Số dư và lịch sử đóng góp được giữ lại.":
+      "The balance and contribution history will be retained.",
+  "Nạp tiền": "Contribute",
+  "Hủy mục tiêu": "Cancel goal",
+  "Tiếp tục mục tiêu": "Resume goal",
+  "Xóa mục tiêu": "Delete goal",
+  "Tiền nạp được trừ khỏi ví nguồn và giữ trong mục tiêu. Đây là ghi nhận nội bộ, không thực hiện chuyển tiền qua ngân hàng.": "Contributions debit your source wallet and are held in this goal. This records an internal allocation; it does not transfer money through a bank.",
+  "Lịch sử đóng góp": "Contribution history",
+  "Không trừ từ ví nguồn": "No source wallet debit",
+  "Chưa có đóng góp nào.": "No contributions yet.",
+  "Ví nguồn: {0}": "Source wallet: {0}",
+  "Chưa có ví cùng tiền tệ. Hãy tạo ví trước khi nạp tiền.":
+      "No matching currency wallet. Create a wallet before contributing.",
+  "Số tiền đóng góp": "Contribution amount",
+  "Vui lòng chọn ví nguồn": "Select a source wallet",
+  "Yêu cầu chưa được xác nhận. Thử lại sẽ dùng cùng mã yêu cầu để tránh trừ tiền hai lần.": "This request is unconfirmed. Retry uses the same request ID to prevent a duplicate debit.",
+  "Theo dõi tích lũy và lịch sử đóng góp":
+      "Track savings and contribution history",
+  "Mục tiêu tiết kiệm không tồn tại": "Savings goal not found",
+  "Số tiền không hợp lệ theo tiền tệ của mục tiêu":
+      "Invalid amount for the goal currency",
+  "Chưa tích lũy đủ số tiền để hoàn thành mục tiêu":
+      "The savings have not reached the target yet",
+  "Mục tiêu đã có tiền tích lũy; hãy hủy để giữ số dư và lịch sử đóng góp": "This goal has savings; cancel it to retain its balance and contribution history",
+  "Mã yêu cầu đã được dùng cho đóng góp khác":
+      "This request ID was used for a different contribution",
+  "Ví nguồn không tồn tại": "Source wallet not found",
+  "Chỉ có thể nạp tiền vào mục tiêu đang thực hiện":
+      "Only in progress goals accept contributions",
+  "Ví nguồn phải cùng tiền tệ với mục tiêu":
+      "The source wallet must use the goal currency",
+  "Số dư ví không đủ hoặc tiền tệ của ví vừa thay đổi":
+      "Insufficient wallet balance or the wallet currency changed",
+  "Ví đã có lịch sử đóng góp; hãy giữ ví để bảo toàn lịch sử":
+      "This wallet has contributions; retain it to preserve the history",
 };

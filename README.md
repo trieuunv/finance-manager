@@ -113,6 +113,14 @@ Users can submit and track support and personal-data requests from **Home → Op
 [Admin platform](documents/admin-platform.md) for permissions, endpoints, migration,
 and explicit initial-administrator bootstrap.
 
+## Savings goals
+
+Create savings goals, allocate funds from a same-currency wallet, and view the full
+contribution history from **Home → Savings goals**. Progress and goal statuses update
+automatically, while savings stay included in net worth. Apply migration
+`20261208000000_savings_goals` before running this version. See
+[savings goals](documents/savings-goals.md) for behavior, API contracts and validation.
+
 ## Transaction search
 
 Transaction history also supports advanced date/amount/currency filters, stable
