@@ -155,11 +155,12 @@ export class WalletsService {
         const contributions = await tx.savingsGoalContribution.count({
           where: { walletId: id },
         });
+        const schedules = await tx.recurringTransaction.count({ where: { walletId: id } });
         if (
           historyCount > 0 ||
           debtHistory > 0 ||
           originHistory > 0 ||
-          contributions > 0
+          contributions > 0 || schedules > 0
         ) {
           throw new BadRequestException(
             'Không thể đổi tiền tệ của ví đã có giao dịch; hãy tạo ví mới để giữ nguyên lịch sử',
@@ -200,6 +201,9 @@ export class WalletsService {
 
   async remove(userId: string, id: string) {
     await this.findOne(userId, id);
+    if (await this.prisma.recurringTransaction.count({ where: { walletId: id } })) {
+      throw new BadRequestException('Ví đang được dùng bởi lịch giao dịch; hãy chuyển lịch sang ví khác trước');
+    }
     const [payments, originations] = await Promise.all([
       this.prisma.debtPayment.count({ where: { walletId: id } }),
       this.prisma.debtLoan.count({ where: { initialWalletId: id } }),

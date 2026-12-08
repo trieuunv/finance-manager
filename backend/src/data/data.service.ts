@@ -190,7 +190,9 @@ export class DataService {
         where: { userId },
         include: { payments: true },
       }),
-      this.prisma.recurringTransaction.findMany({ where: { userId } }),
+      this.prisma.recurringTransaction.findMany({
+        where: { userId }, include: { executions: true },
+      }),
       this.prisma.splitBill.findMany({
         where: { userId },
         include: { shares: true },
@@ -299,6 +301,7 @@ export class DataService {
         const tags = await allowed('tag', d.tags, { userId });
         const goals = await allowed('savingsGoal', d.savingsGoals, { userId });
         const debts = await allowed('debtLoan', d.debtsLoans, { userId });
+        const recurring = await allowed('recurringTransaction', d.recurringTransactions, { userId });
         const bills = await allowed('splitBill', d.splitBills, { userId });
         const transactions = await allowed('transaction', d.transactions, {
           userId,
@@ -405,6 +408,11 @@ export class DataService {
           'hóa đơn chia',
         );
         const nestedChecks: [string, string[], any][] = [
+          [
+            'recurringExecution',
+            d.recurringTransactions.flatMap((x: any) => x.executions ?? []).map((x: any) => x.id),
+            { recurringTransaction: { userId: { not: userId } } },
+          ],
           [
             'receiptAttachment',
             d.transactions
@@ -541,12 +549,21 @@ export class DataService {
             create: { ...x, userId },
             update: { ...x, userId },
           });
-        for (const x of d.recurringTransactions)
+        ensureRefs(d.recurringTransactions.flatMap((x: any) => x.executions ?? []).map((x: any) => x.recurringTransactionId), recurring, 'lịch thực thi');
+        ensureRefs(d.recurringTransactions.flatMap((x: any) => x.executions ?? []).map((x: any) => x.transactionId).filter(Boolean), transactions, 'giao dịch định kỳ đã tạo');
+        for (const x of d.recurringTransactions) {
+          const { executions = [], ...record } = x;
           await tx.recurringTransaction.upsert({
-            where: { id: x.id },
-            create: { ...x, userId },
-            update: { ...x, userId },
+            where: { id: record.id },
+            create: { ...record, userId },
+            update: { ...record, userId },
           });
+          for (const execution of executions) {
+            await tx.recurringExecution.upsert({
+              where: { id: execution.id }, create: execution, update: execution,
+            });
+          }
+        }
         for (const x of d.splitBills) {
           const { shares = [], ...p } = x;
           await tx.splitBill.upsert({

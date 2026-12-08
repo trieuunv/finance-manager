@@ -249,6 +249,7 @@ model Transaction {
   category              Category?              @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   tags                  TransactionTag[]
   receipts              ReceiptAttachment[]
+  recurringExecution    RecurringExecution?
 
   @@index([userId, transactionDate(sort: Desc)])
   @@index([walletId])
@@ -418,15 +419,50 @@ model RecurringTransaction {
   endDate               DateTime?
   nextExecutionDate     DateTime
   isActive              Boolean                @default(true)
+  name                  String                 @default("Giao dịch định kỳ")
+  note                  String?
+  currency              String                 @default("VND")
+  timeZone              String                 @default("UTC")
+  version               Int                    @default(1)
+  requestId             String?                @unique
+  creationFingerprint   String?
+  lastAttemptAt         DateTime?
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
 
   user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  wallet                Wallet                 @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  wallet                Wallet                 @relation(fields: [walletId], references: [id], onDelete: Restrict)
   category              Category               @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  executions            RecurringExecution[]
 
   @@index([nextExecutionDate, isActive])
   @@map("recurring_transactions")
+}
+
+model RecurringExecution {
+  id                     String                @id @default(uuid())
+  recurringTransactionId String
+  scheduledFor           DateTime
+  attemptedAt            DateTime              @default(now())
+  status                 String
+  source                 String
+  scheduleVersion        Int
+  errorCode              String?
+  amount                 Decimal               @db.Decimal(15, 2)
+  currency               String
+  type                   TransactionType
+  walletId               String
+  walletName             String
+  categoryName           String
+  note                   String?
+  requestId              String?               @unique
+  occurrenceKey          String?               @unique
+  transactionId          String?               @unique
+  recurringTransaction   RecurringTransaction  @relation(fields: [recurringTransactionId], references: [id], onDelete: Cascade)
+  transaction            Transaction?          @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([recurringTransactionId, attemptedAt, id])
+  @@map("recurring_executions")
 }
 
 model SplitBill {
