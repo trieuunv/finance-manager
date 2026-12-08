@@ -30,14 +30,25 @@ export class WalletsService {
     });
     const baseCurrency = user?.baseCurrency || 'VND';
     const counted = serialized.filter((w) => !w.isExcludedFromTotal);
+    const goals = await this.prisma.savingsGoal.findMany({
+      where: { userId },
+      select: { currentAmount: true, currency: true },
+    });
+    const assets = [
+      ...counted,
+      ...goals.filter((goal) => Number(goal.currentAmount) !== 0).map((goal) => ({
+        balance: Number(goal.currentAmount),
+        currency: goal.currency,
+      })),
+    ];
     const rates = await this.exchangeRates.loadLookup([
       baseCurrency,
-      ...counted.map((w) => w.currency),
+      ...assets.map((w) => w.currency),
     ]);
 
     let netWorth = 0;
     const missingRates: string[] = [];
-    for (const w of counted) {
+    for (const w of assets) {
       const converted = convertAmount(w.balance, w.currency, baseCurrency, rates);
       if (converted === null) {
         if (!missingRates.includes(w.currency)) missingRates.push(w.currency);
@@ -138,9 +149,16 @@ export class WalletsService {
   async remove(userId: string, id: string) {
     await this.findOne(userId, id);
 
-    await this.prisma.wallet.delete({
-      where: { id },
-    });
+    try {
+      await this.prisma.wallet.delete({ where: { id } });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2003') {
+        throw new BadRequestException(
+          'Ví đã có lịch sử đóng góp; hãy giữ ví để bảo toàn lịch sử',
+        );
+      }
+      throw error;
+    }
 
     return { success: true, message: 'Đã xóa ví thành công' };
   }

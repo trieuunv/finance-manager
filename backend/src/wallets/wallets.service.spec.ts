@@ -35,6 +35,7 @@ describe('WalletsService currency handling', () => {
         create: jest.fn(), delete: jest.fn(),
       },
       user: { findUnique: jest.fn() },
+      savingsGoal: { findMany: jest.fn().mockResolvedValue([]) },
       transaction: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn(async ({ data }: any) => ({ id: 't1', ...data })) },
       $transaction: jest.fn(async (callback: any) => callback(prisma)),
     };
@@ -60,6 +61,20 @@ describe('WalletsService currency handling', () => {
     expect(result.partialNetWorth).toBe(0);
     expect(result.missingRates).toEqual(['EUR']);
     expect(result.isComplete).toBe(false);
+  });
+
+  it('includes reserved savings in net worth, including cancelled goals', async () => {
+    prisma.wallet.findMany.mockResolvedValue([wallet({ balance: 600 })]);
+    prisma.user.findUnique.mockResolvedValue({ baseCurrency: 'VND' });
+    prisma.savingsGoal.findMany.mockResolvedValue([
+      { currentAmount: 400, currency: 'VND' },
+      { currentAmount: 0, currency: 'EUR' },
+    ]);
+    const result = await service.findAll('u1');
+    expect(result.netWorth).toBe(1000);
+    expect(prisma.savingsGoal.findMany.mock.calls[0][0].where).toEqual({
+      userId: 'u1',
+    });
   });
 
   it('debits transfer amount plus fee and credits the same-currency amount atomically', async () => {

@@ -23,7 +23,8 @@
     "test:onboarding:integration": "node test/onboarding.integration.mjs",
     "test:search:integration": "node test/search.integration.mjs",
     "test:admin:integration": "node test/admin.integration.mjs",
-    "admin:bootstrap": "node scripts/bootstrap-admin.mjs"
+    "admin:bootstrap": "node scripts/bootstrap-admin.mjs",
+    "test:savings:integration": "node test/savings.integration.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
