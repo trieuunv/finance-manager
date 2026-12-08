@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateWalletDto } from './dto/create-wallet.dto';
 import { UpdateWalletDto } from './dto/update-wallet.dto';
 import { TransferWalletDto } from './dto/transfer-wallet.dto';
-import { WalletType, TransactionType } from '@prisma/client';
+import { Wallet, WalletType, TransactionType, Prisma } from '@prisma/client';
 import { serializeWallet } from '../common/utils/serialize';
 import { convertAmount, ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { roundCurrency } from '../common/utils/currencies';
@@ -17,29 +17,47 @@ export class WalletsService {
   ) {}
 
   async findAll(userId: string) {
-    const wallets = await this.prisma.wallet.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'asc' },
-    });
+    // Wallet balances and outstanding principal must describe the same snapshot.
+    const { wallets, user, goals, debts } = await this.prisma.$transaction(
+      async (tx) => {
+        const wallets = await tx.wallet.findMany({
+          where: { userId },
+          orderBy: { createdAt: 'asc' },
+        });
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { baseCurrency: true },
+        });
+        const goals = await tx.savingsGoal.findMany({
+          where: { userId },
+          select: { currentAmount: true, currency: true },
+        });
+        const debts = await tx.debtLoan.findMany({
+          where: { userId, remainingAmount: { gt: 0 } },
+          select: { remainingAmount: true, currency: true, type: true },
+        });
+        return { wallets, user, goals, debts };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
 
     const serialized = wallets.map(serializeWallet);
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { baseCurrency: true },
-    });
     const baseCurrency = user?.baseCurrency || 'VND';
     const counted = serialized.filter((w) => !w.isExcludedFromTotal);
-    const goals = await this.prisma.savingsGoal.findMany({
-      where: { userId },
-      select: { currentAmount: true, currency: true },
-    });
     const assets = [
       ...counted,
-      ...goals.filter((goal) => Number(goal.currentAmount) !== 0).map((goal) => ({
-        balance: Number(goal.currentAmount),
-        currency: goal.currency,
+      ...debts.map((debt) => ({
+        balance:
+          Number(debt.remainingAmount) * (debt.type === 'BORROWED' ? -1 : 1),
+        currency: debt.currency,
       })),
+      ...goals
+        .filter((goal) => Number(goal.currentAmount) !== 0)
+        .map((goal) => ({
+          balance: Number(goal.currentAmount),
+          currency: goal.currency,
+        })),
     ];
     const rates = await this.exchangeRates.loadLookup([
       baseCurrency,
@@ -49,7 +67,12 @@ export class WalletsService {
     let netWorth = 0;
     const missingRates: string[] = [];
     for (const w of assets) {
-      const converted = convertAmount(w.balance, w.currency, baseCurrency, rates);
+      const converted = convertAmount(
+        w.balance,
+        w.currency,
+        baseCurrency,
+        rates,
+      );
       if (converted === null) {
         if (!missingRates.includes(w.currency)) missingRates.push(w.currency);
       } else {
@@ -103,58 +126,98 @@ export class WalletsService {
   }
 
   async update(userId: string, id: string, dto: UpdateWalletDto) {
-    const wallet = await this.prisma.wallet.findFirst({ where: { id, userId } });
-    if (!wallet) throw new NotFoundException('Ví không tồn tại hoặc không thuộc về người dùng');
+    return this.prisma.$transaction(async (tx) => {
+      // Lock before checking history so a simultaneous origination or repayment
+      // cannot commit between the currency check and the wallet update.
+      const rows = await tx.$queryRaw<
+        Wallet[]
+      >`SELECT * FROM wallets WHERE id = ${id} AND "userId" = ${userId} FOR UPDATE`;
+      const wallet = rows[0];
+      if (!wallet)
+        throw new NotFoundException(
+          'Ví không tồn tại hoặc không thuộc về người dùng',
+        );
 
-    let balance = dto.balance;
-    if (dto.currency && dto.currency !== wallet.currency) {
-      const historyCount = await this.prisma.transaction.count({
-        where: { userId, OR: [{ walletId: id }, { destinationWalletId: id }] },
-      });
-      if (historyCount > 0) {
-        throw new BadRequestException(
-          'Không thể đổi tiền tệ của ví đã có giao dịch; hãy tạo ví mới để giữ nguyên lịch sử',
-        );
-      }
-      if (balance === undefined) {
-        const quote = await this.exchangeRates.quote(
-          Number(wallet.balance),
-          wallet.currency,
-          dto.currency,
-        );
-        if (!quote) {
-          throw new BadRequestException(`Chưa có tỷ giá ${wallet.currency} -> ${dto.currency}`);
+      let balance = dto.balance;
+      if (dto.currency && dto.currency !== wallet.currency) {
+        const historyCount = await tx.transaction.count({
+          where: {
+            userId,
+            OR: [{ walletId: id }, { destinationWalletId: id }],
+          },
+        });
+        const debtHistory = await tx.debtPayment.count({
+          where: { walletId: id },
+        });
+        const originHistory = await tx.debtLoan.count({
+          where: { initialWalletId: id },
+        });
+        const contributions = await tx.savingsGoalContribution.count({
+          where: { walletId: id },
+        });
+        if (
+          historyCount > 0 ||
+          debtHistory > 0 ||
+          originHistory > 0 ||
+          contributions > 0
+        ) {
+          throw new BadRequestException(
+            'Không thể đổi tiền tệ của ví đã có giao dịch; hãy tạo ví mới để giữ nguyên lịch sử',
+          );
         }
-        balance = quote.result;
+        if (balance === undefined) {
+          const quote = await this.exchangeRates.quote(
+            Number(wallet.balance),
+            wallet.currency,
+            dto.currency,
+          );
+          if (!quote) {
+            throw new BadRequestException(
+              `Chưa có tỷ giá ${wallet.currency} -> ${dto.currency}`,
+            );
+          }
+          balance = quote.result;
+        }
       }
-    }
 
-    const updated = await this.prisma.wallet.update({
-      where: { id },
-      data: {
-        name: dto.name,
-        type: dto.type ? (dto.type as WalletType) : undefined,
-        balance,
-        currency: dto.currency,
-        isExcludedFromTotal: dto.isExcludedFromTotal,
-      },
+      const updated = await tx.wallet.update({
+        where: { id },
+        data: {
+          name: dto.name,
+          type: dto.type ? (dto.type as WalletType) : undefined,
+          balance,
+          currency: dto.currency,
+          isExcludedFromTotal: dto.isExcludedFromTotal,
+        },
+      });
+
+      return {
+        success: true,
+        data: serializeWallet(updated),
+      };
     });
-
-    return {
-      success: true,
-      data: serializeWallet(updated),
-    };
   }
 
   async remove(userId: string, id: string) {
     await this.findOne(userId, id);
+    const [payments, originations] = await Promise.all([
+      this.prisma.debtPayment.count({ where: { walletId: id } }),
+      this.prisma.debtLoan.count({ where: { initialWalletId: id } }),
+    ]);
+    if (payments > 0 || originations > 0) {
+      throw new BadRequestException(
+        'Ví đã có lịch sử đóng góp hoặc khoản nợ; hãy giữ ví để bảo toàn lịch sử',
+      );
+    }
 
     try {
       await this.prisma.wallet.delete({ where: { id } });
     } catch (error) {
-      if ((error as { code?: string }).code === 'P2003') {
+      if (
+        ['P2003', 'P2014'].includes((error as { code?: string }).code ?? '')
+      ) {
         throw new BadRequestException(
-          'Ví đã có lịch sử đóng góp; hãy giữ ví để bảo toàn lịch sử',
+          'Ví đã có lịch sử đóng góp hoặc khoản nợ; hãy giữ ví để bảo toàn lịch sử',
         );
       }
       throw error;

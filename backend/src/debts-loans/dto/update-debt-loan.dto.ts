@@ -1,33 +1,37 @@
-import { IsDateString, IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
-import { DebtStatus, DebtType } from '@prisma/client';
+import { Transform } from 'class-transformer';
+import {
+  IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  IsNumber,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import { DebtStatus } from '@prisma/client';
 
+// Principal, direction and currency are immutable. Payments alone reduce the balance.
 export class UpdateDebtLoanDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsOptional()
+  @IsNotEmpty()
+  @MaxLength(100)
   personName?: string;
 
-  @IsEnum(DebtType)
-  @IsOptional()
-  type?: DebtType;
-
-  @IsNumber()
-  @Min(1000)
-  @IsOptional()
-  totalAmount?: number;
-
-  @IsNumber()
-  @IsOptional()
-  remainingAmount?: number;
-
+  @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsDateString()
-  @IsOptional()
-  dueDate?: string;
+  dueDate?: string | null;
 
-  @IsNumber()
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(999.99)
   interestRate?: number;
 
+  @ValidateIf((_, value) => value !== undefined)
   @IsEnum(DebtStatus)
-  @IsOptional()
   status?: DebtStatus;
 }

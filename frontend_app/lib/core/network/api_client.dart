@@ -98,8 +98,9 @@ class ApiClient extends http.BaseClient {
           response.statusCode < 300 &&
           !['GET', 'HEAD', 'OPTIONS'].contains(request.method) &&
           !request.url.path.contains('/transactions/saved-searches') &&
-          (RegExp(r'/(wallets|transactions|budgets|data|savings-goals)(/|$)')
-                  .hasMatch(request.url.path) ||
+          (RegExp(
+                r'/(wallets|transactions|budgets|data|savings-goals|debts-loans)(/|$)',
+              ).hasMatch(request.url.path) ||
               request.url.path.endsWith('/auth/me'))) {
         FinanceChanges.publish();
       }

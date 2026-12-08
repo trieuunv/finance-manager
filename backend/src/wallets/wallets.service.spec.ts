@@ -36,6 +36,8 @@ describe('WalletsService currency handling', () => {
       },
       user: { findUnique: jest.fn() },
       savingsGoal: { findMany: jest.fn().mockResolvedValue([]) },
+      debtLoan: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      debtPayment: { count: jest.fn().mockResolvedValue(0) },
       transaction: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn(async ({ data }: any) => ({ id: 't1', ...data })) },
       $transaction: jest.fn(async (callback: any) => callback(prisma)),
     };
@@ -75,6 +77,24 @@ describe('WalletsService currency handling', () => {
     expect(prisma.savingsGoal.findMany.mock.calls[0][0].where).toEqual({
       userId: 'u1',
     });
+  });
+
+  it('counts outstanding borrowed principal as liabilities and lent principal as assets', async () => {
+    prisma.wallet.findMany.mockResolvedValue([wallet({ balance: 600 })]);
+    prisma.user.findUnique.mockResolvedValue({ baseCurrency: 'VND' });
+    prisma.debtLoan.findMany.mockResolvedValue([
+      { remainingAmount: 100, currency: 'VND', type: 'BORROWED' },
+      { remainingAmount: 1, currency: 'USD', type: 'LENT' },
+    ]);
+    const result = await service.findAll('u1');
+    expect(result.netWorth).toBe(25500);
+    expect(result.isComplete).toBe(true);
+  });
+
+  it('blocks deletion of a wallet that retains repayment history', async () => {
+    prisma.debtPayment.count.mockResolvedValue(1);
+    await expect(service.remove('u1', 'w1')).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.wallet.delete).not.toHaveBeenCalled();
   });
 
   it('debits transfer amount plus fee and credits the same-currency amount atomically', async () => {

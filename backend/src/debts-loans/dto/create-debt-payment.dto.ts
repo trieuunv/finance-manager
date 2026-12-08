@@ -1,19 +1,36 @@
-import { IsDateString, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsDateString,
+  IsNotEmpty,
+  IsNumber,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 export class CreateDebtPaymentDto {
   @IsString()
   @IsNotEmpty()
   walletId: string;
 
-  @IsNumber()
-  @Min(1000)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(999999999999)
   amount: number;
 
+  @ValidateIf((_, value) => value !== undefined)
   @IsDateString()
-  @IsOptional()
   paymentDate?: string;
 
+  @ValidateIf((_, value) => value !== undefined)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsOptional()
+  @MaxLength(500)
   note?: string;
+
+  @IsUUID('4')
+  requestId: string;
 }

@@ -23,6 +23,7 @@ import 'categories_screen.dart';
 import 'admin_portal_screen.dart';
 import 'requests_screen.dart';
 import 'savings_goals_screen.dart';
+import 'debts_loans_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final UserModel user;
@@ -158,6 +159,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 tooltip: context.tr('Tùy chọn'),
                 onSelected: (action) async {
                   switch (action) {
+                    case 'debts':
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const DebtsLoansScreen(),
+                        ),
+                      );
                     case 'savings':
                       await Navigator.push(
                         context,
@@ -210,6 +218,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
                 },
                 itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'debts',
+                    child: Text(context.tr('Nợ và cho vay')),
+                  ),
                   PopupMenuItem(
                     value: 'savings',
                     child: Text(context.tr('Mục tiêu tiết kiệm')),

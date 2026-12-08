@@ -20,6 +20,7 @@ import '../../data/services/transaction_api_service.dart';
 import '../../data/services/wallet_api_service.dart';
 import '../screens/groups_screen.dart';
 import '../screens/savings_goals_screen.dart';
+import '../screens/debts_loans_screen.dart';
 import '../widgets/add_transaction_modal.dart';
 
 class DashboardTab extends StatefulWidget {
@@ -218,6 +219,23 @@ class _DashboardTabState extends State<DashboardTab>
                         context,
                         MaterialPageRoute(
                           builder: (_) => const SavingsGoalsScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: AdaptiveTile(
+                      leading: const Icon(Icons.handshake_outlined),
+                      title: Text(context.tr('Nợ và cho vay')),
+                      subtitle: Text(
+                        context.tr('Theo dõi dư nợ và các lần trả tiền'),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const DebtsLoansScreen(),
                         ),
                       ),
                     ),
