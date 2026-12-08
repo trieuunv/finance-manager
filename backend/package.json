@@ -25,7 +25,8 @@
     "test:admin:integration": "node test/admin.integration.mjs",
     "admin:bootstrap": "node scripts/bootstrap-admin.mjs",
     "test:savings:integration": "node test/savings.integration.mjs",
-    "test:debts:integration": "node test/debts.integration.mjs"
+    "test:debts:integration": "node test/debts.integration.mjs",
+    "test:recurring:integration": "node test/recurring.integration.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
