@@ -1,7 +1,9 @@
 import 'admin_translations.dart';
+import 'recurring_translations.dart';
 
 // Shared source-message catalog for Vietnamese and English.
 const englishTranslations = <String, String>{
+  ...recurringTranslations,
   'Nợ và cho vay': 'Debts and loans',
   'Dữ liệu cũ chưa lưu ví giải ngân.': 'Legacy data does not identify the initial wallet.',
   'Theo dõi dư nợ và các lần trả tiền': 'Track balances and partial repayments',
