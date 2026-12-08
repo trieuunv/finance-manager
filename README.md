@@ -121,6 +121,15 @@ automatically, while savings stay included in net worth. Apply migration
 `20261208000000_savings_goals` before running this version. See
 [savings goals](documents/savings-goals.md) for behavior, API contracts and validation.
 
+## Debts and loans
+
+Track borrowed and lent balances, record partial repayments, and view the full
+payment history from **Home → Debts and loans**. Wallet movements are atomic,
+retries are idempotent, and full repayment automatically settles the balance.
+Outstanding loans and debts are included in net worth. Apply migration
+`20261208010000_debts_loans` before running this version. See
+[debts and loans](documents/debts-loans.md) for behavior, API contracts and validation.
+
 ## Transaction search
 
 Transaction history also supports advanced date/amount/currency filters, stable

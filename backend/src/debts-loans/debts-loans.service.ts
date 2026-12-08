@@ -1,307 +1,411 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import {
+  DebtLoan,
+  DebtPayment,
+  DebtStatus,
+  DebtType,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { roundCurrency } from '../common/utils/currencies';
 import { CreateDebtLoanDto } from './dto/create-debt-loan.dto';
 import { UpdateDebtLoanDto } from './dto/update-debt-loan.dto';
 import { CreateDebtPaymentDto } from './dto/create-debt-payment.dto';
-import { DebtStatus, DebtType, TransactionType } from '@prisma/client';
-import { serializeWallet } from '../common/utils/serialize';
+
+const order = [{ paymentDate: 'desc' as const }, { id: 'desc' as const }];
+const walletSummary = { select: { id: true, name: true } };
 
 @Injectable()
 export class DebtsLoansService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private serialize(dl: any) {
-    const total = Number(dl.totalAmount);
-    const remaining = Number(dl.remainingAmount);
-    const paid = Math.max(0, total - remaining);
-    const progress = total > 0 ? Math.min(100, Math.round((paid / total) * 10000) / 100) : 0;
-
+  private serialize(row: DebtLoan) {
+    const paid = row.totalAmount.minus(row.remainingAmount);
     return {
-      ...dl,
-      totalAmount: total,
-      remainingAmount: remaining,
-      paidAmount: paid,
-      paidPercentage: progress,
-      interestRate: Number(dl.interestRate || 0),
-      payments: dl.payments
-        ? dl.payments.map((p: any) => ({
-            ...p,
-            amount: Number(p.amount),
-            wallet: p.wallet ? serializeWallet(p.wallet) : undefined,
-          }))
-        : undefined,
+      ...row,
+      totalAmount: Number(row.totalAmount),
+      remainingAmount: Number(row.remainingAmount),
+      paidAmount: Number(paid),
+      paidPercentage: row.totalAmount.gt(0)
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              Number(paid.div(row.totalAmount).mul(100).toFixed(2)),
+            ),
+          )
+        : 0,
+      interestRate: Number(row.interestRate),
     };
   }
 
-  async findAll(userId: string, query?: { type?: DebtType; status?: DebtStatus }) {
-    const where: any = { userId };
-    if (query?.type) where.type = query.type;
-    if (query?.status) where.status = query.status;
+  private payment(row: DebtPayment) {
+    return { ...row, amount: Number(row.amount) };
+  }
 
-    const items = await this.prisma.debtLoan.findMany({
-      where,
-      include: {
-        payments: {
-          include: { wallet: true },
-          orderBy: { paymentDate: 'desc' },
-          take: 3,
-        },
-      },
-      orderBy: { createdAt: 'desc' },
+  private amount(value: number, currency: string) {
+    if (
+      !Number.isFinite(value) ||
+      value <= 0 ||
+      value > 999999999999 ||
+      roundCurrency(value, currency) !== value
+    )
+      throw new BadRequestException(
+        'Số tiền không hợp lệ theo tiền tệ của khoản nợ',
+      );
+  }
+
+  private async lock(tx: Prisma.TransactionClient, userId: string, id: string) {
+    const rows = await tx.$queryRaw<
+      DebtLoan[]
+    >`SELECT * FROM debts_loans WHERE id = ${id} AND "userId" = ${userId} FOR UPDATE`;
+    if (!rows.length)
+      throw new NotFoundException('Khoản nợ/cho vay không tồn tại');
+    return rows[0];
+  }
+
+  async findAll(
+    userId: string,
+    query?: { type?: DebtType; status?: DebtStatus },
+  ) {
+    if (
+      query?.type !== undefined &&
+      !Object.values(DebtType).includes(query.type)
+    )
+      throw new BadRequestException('Loại khoản nợ không hợp lệ');
+    if (
+      query?.status !== undefined &&
+      !Object.values(DebtStatus).includes(query.status)
+    )
+      throw new BadRequestException('Trạng thái không hợp lệ');
+    const rows = await this.prisma.debtLoan.findMany({
+      where: { userId, type: query?.type, status: query?.status },
+      include: { _count: { select: { payments: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
-
-    const serialized = items.map((i) => this.serialize(i));
-
-    // Summary calculations
-    let totalBorrowed = 0;
-    let remainingBorrowed = 0;
-    let totalLent = 0;
-    let remainingLent = 0;
-
-    for (const item of serialized) {
-      if (item.type === DebtType.BORROWED) {
-        totalBorrowed += item.totalAmount;
-        if (item.status === DebtStatus.ACTIVE) remainingBorrowed += item.remainingAmount;
-      } else if (item.type === DebtType.LENT) {
-        totalLent += item.totalAmount;
-        if (item.status === DebtStatus.ACTIVE) remainingLent += item.remainingAmount;
-      }
-    }
-
+    // Keep currencies separate; summing USD and VND misrepresents the balance.
+    const summary = [...new Set(rows.map((row) => row.currency))].map(
+      (currency) => {
+        const subset = rows.filter((row) => row.currency === currency);
+        const sum = (type: DebtType) =>
+          subset
+            .filter((row) => row.type === type)
+            .reduce(
+              (total, row) => total.plus(row.remainingAmount),
+              new Prisma.Decimal(0),
+            );
+        const borrowed = sum(DebtType.BORROWED),
+          lent = sum(DebtType.LENT);
+        return {
+          currency,
+          remainingBorrowed: Number(borrowed),
+          remainingLent: Number(lent),
+          netDebtPosition: Number(lent.minus(borrowed)),
+        };
+      },
+    );
     return {
       success: true,
-      summary: {
-        totalBorrowed,
-        remainingBorrowed,
-        totalLent,
-        remainingLent,
-        netDebtPosition: remainingLent - remainingBorrowed,
-      },
-      data: serialized,
+      summary,
+      data: rows.map((row) => ({
+        ...this.serialize(row),
+        paymentCount: row._count.payments,
+      })),
     };
   }
 
   async findOne(userId: string, id: string) {
-    const item = await this.prisma.debtLoan.findFirst({
-      where: { id, userId },
-      include: {
-        payments: {
-          include: { wallet: true },
-          orderBy: { paymentDate: 'desc' },
-        },
-      },
-    });
-
-    if (!item) {
-      throw new NotFoundException('Khoản nợ/cho vay không tồn tại');
-    }
-
+    const row = await this.prisma.$transaction(
+      (tx) =>
+        tx.debtLoan.findFirst({
+          where: { id, userId },
+          include: {
+            initialWallet: walletSummary,
+            payments: { include: { wallet: walletSummary }, orderBy: order },
+          },
+        }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    if (!row) throw new NotFoundException('Khoản nợ/cho vay không tồn tại');
+    const recorded = row.payments.reduce(
+      (sum, payment) => sum.plus(payment.amount),
+      new Prisma.Decimal(0),
+    );
     return {
       success: true,
-      data: this.serialize(item),
+      data: {
+        ...this.serialize(row),
+        openingPaidAmount: Number(
+          row.totalAmount.minus(row.remainingAmount).minus(recorded),
+        ),
+        payments: row.payments.map((payment) => this.payment(payment)),
+      },
     };
   }
 
   async create(userId: string, dto: CreateDebtLoanDto) {
-    let wallet: any = null;
-    if (dto.walletId) {
-      wallet = await this.prisma.wallet.findFirst({
-        where: { id: dto.walletId, userId },
+    const fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify([
+          userId,
+          dto.personName,
+          dto.type,
+          dto.totalAmount,
+          dto.currency ?? null,
+          dto.walletId ?? null,
+          dto.interestRate ?? 0,
+          dto.dueDate ? new Date(dto.dueDate).toISOString() : null,
+        ]),
+      )
+      .digest('hex');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // Serialize creation retries for this account, including requests without a wallet.
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+        const previous = await tx.debtLoan.findUnique({
+          where: { requestId: dto.requestId },
+        });
+        if (previous) {
+          const same =
+            previous.userId === userId &&
+            previous.creationFingerprint === fingerprint;
+          if (!same)
+            throw new ConflictException(
+              'Mã yêu cầu đã được dùng cho khoản nợ khác',
+            );
+          return {
+            success: true,
+            data: this.serialize(previous),
+            replayed: true,
+          };
+        }
+        const user = await tx.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { baseCurrency: true },
+        });
+        const currency = dto.currency ?? user.baseCurrency;
+        this.amount(dto.totalAmount, currency);
+        if (dto.walletId)
+          await this.moveWallet(
+            tx,
+            userId,
+            dto.walletId,
+            currency,
+            dto.totalAmount,
+            dto.type === DebtType.LENT,
+          );
+        const row = await tx.debtLoan.create({
+          data: {
+            userId,
+            personName: dto.personName,
+            type: dto.type,
+            currency,
+            totalAmount: dto.totalAmount,
+            remainingAmount: dto.totalAmount,
+            initialWalletId: dto.walletId,
+            requestId: dto.requestId,
+            creationFingerprint: fingerprint,
+            isTrackingOnly: !dto.walletId,
+            dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+            interestRate: dto.interestRate ?? 0,
+          },
+        });
+        return { success: true, data: this.serialize(row) };
       });
-      if (!wallet) {
-        throw new NotFoundException('Ví liên kết không tồn tại');
-      }
-
-      if (dto.type === DebtType.LENT && Number(wallet.balance) < dto.totalAmount) {
-        throw new BadRequestException('Số dư trong ví không đủ để thực hiện cho vay');
-      }
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002')
+        throw new ConflictException(
+          'Mã yêu cầu đã được dùng cho khoản nợ khác',
+        );
+      throw error;
     }
+  }
 
-    const dueDate = dto.dueDate ? new Date(dto.dueDate) : null;
-
-    const debtLoan = await this.prisma.debtLoan.create({
-      data: {
-        userId,
-        personName: dto.personName,
-        type: dto.type,
-        totalAmount: dto.totalAmount,
-        remainingAmount: dto.totalAmount,
-        dueDate,
-        interestRate: dto.interestRate || 0,
-        status: DebtStatus.ACTIVE,
-      },
+  private async moveWallet(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    walletId: string,
+    currency: string,
+    amount: number,
+    debit: boolean,
+  ) {
+    const wallet = await tx.wallet.findFirst({
+      where: { id: walletId, userId },
     });
-
-    // If wallet was provided, update balance accordingly
-    if (wallet) {
-      if (dto.type === DebtType.BORROWED) {
-        // User borrowed money, cash received into wallet
-        await this.prisma.wallet.update({
-          where: { id: wallet.id },
-          data: { balance: { increment: dto.totalAmount } },
-        });
-        await this.prisma.transaction.create({
-          data: {
-            userId,
-            walletId: wallet.id,
-            type: TransactionType.INCOME,
-            amount: dto.totalAmount,
-            transactionDate: new Date(),
-            note: `Nhận khoản đi vay từ ${dto.personName}`,
-          },
-        });
-      } else if (dto.type === DebtType.LENT) {
-        // User lent money out of wallet
-        await this.prisma.wallet.update({
-          where: { id: wallet.id },
-          data: { balance: { decrement: dto.totalAmount } },
-        });
-        await this.prisma.transaction.create({
-          data: {
-            userId,
-            walletId: wallet.id,
-            type: TransactionType.EXPENSE,
-            amount: dto.totalAmount,
-            transactionDate: new Date(),
-            note: `Cho ${dto.personName} vay tiền`,
-          },
-        });
-      }
-    }
-
-    return {
-      success: true,
-      data: this.serialize(debtLoan),
-    };
+    if (!wallet) throw new NotFoundException('Ví không tồn tại');
+    if (wallet.currency !== currency)
+      throw new BadRequestException('Ví phải cùng tiền tệ với khoản nợ');
+    const change = await tx.wallet.updateMany({
+      where: {
+        id: walletId,
+        userId,
+        currency,
+        balance: debit
+          ? { gte: amount }
+          : { lte: new Prisma.Decimal('9999999999999.99').minus(amount) },
+      },
+      data: { balance: debit ? { decrement: amount } : { increment: amount } },
+    });
+    if (change.count !== 1)
+      throw new BadRequestException(
+        'Số dư ví không hợp lệ, không đủ hoặc tiền tệ vừa thay đổi',
+      );
+    return tx.wallet.findUniqueOrThrow({ where: { id: walletId } });
   }
 
   async update(userId: string, id: string, dto: UpdateDebtLoanDto) {
-    await this.findOne(userId, id);
-
-    const updated = await this.prisma.debtLoan.update({
-      where: { id },
-      data: {
-        personName: dto.personName,
-        type: dto.type,
-        totalAmount: dto.totalAmount,
-        remainingAmount: dto.remainingAmount,
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-        interestRate: dto.interestRate,
-        status: dto.status,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const row = await this.lock(tx, userId, id);
+      if (dto.status === DebtStatus.FULLY_PAID && !row.remainingAmount.isZero())
+        throw new BadRequestException(
+          'Hãy ghi nhận thanh toán để tất toán khoản nợ',
+        );
+      const updated = await tx.debtLoan.update({
+        where: { id },
+        data: {
+          personName: dto.personName,
+          interestRate: dto.interestRate,
+          dueDate:
+            dto.dueDate === undefined
+              ? undefined
+              : dto.dueDate === null
+                ? null
+                : new Date(dto.dueDate),
+          status: row.remainingAmount.isZero()
+            ? DebtStatus.FULLY_PAID
+            : dto.status,
+        },
+      });
+      return { success: true, data: this.serialize(updated) };
     });
-
-    return {
-      success: true,
-      data: this.serialize(updated),
-    };
   }
 
   async remove(userId: string, id: string) {
-    await this.findOne(userId, id);
-
-    await this.prisma.debtLoan.delete({
-      where: { id },
+    return this.prisma.$transaction(async (tx) => {
+      const row = await this.lock(tx, userId, id);
+      const count = await tx.debtPayment.count({ where: { debtLoanId: id } });
+      if (
+        !row.isTrackingOnly ||
+        row.initialWalletId ||
+        count > 0 ||
+        !row.remainingAmount.equals(row.totalAmount)
+      )
+        throw new BadRequestException(
+          'Khoản nợ đã có luân chuyển tiền hoặc lịch sử thanh toán; hãy giữ lại lịch sử',
+        );
+      await tx.debtLoan.delete({ where: { id } });
+      return { success: true };
     });
-
-    return { success: true, message: 'Đã xóa khoản nợ/cho vay thành công' };
   }
 
   async addPayment(userId: string, id: string, dto: CreateDebtPaymentDto) {
-    const debt = await this.prisma.debtLoan.findFirst({
-      where: { id, userId },
-    });
-    if (!debt) {
-      throw new NotFoundException('Khoản nợ/cho vay không tồn tại');
+    const fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify([
+          id,
+          dto.walletId,
+          dto.amount,
+          dto.note ?? '',
+          dto.paymentDate ? new Date(dto.paymentDate).toISOString() : null,
+        ]),
+      )
+      .digest('hex');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const row = await this.lock(tx, userId, id);
+        const previous = await tx.debtPayment.findUnique({
+          where: { requestId: dto.requestId },
+        });
+        if (previous) {
+          if (
+            previous.debtLoanId !== id ||
+            previous.requestFingerprint !== fingerprint
+          )
+            throw new ConflictException(
+              'Mã yêu cầu đã được dùng cho thanh toán khác',
+            );
+          const wallet = await tx.wallet.findFirstOrThrow({
+            where: { id: previous.walletId, userId },
+          });
+          return {
+            success: true,
+            data: {
+              debtLoan: this.serialize(row),
+              payment: this.payment(previous),
+              walletNewBalance: Number(wallet.balance),
+              replayed: true,
+            },
+          };
+        }
+        this.amount(dto.amount, row.currency);
+        if (row.remainingAmount.lte(0))
+          throw new BadRequestException('Khoản nợ đã được tất toán');
+        if (row.remainingAmount.lt(dto.amount))
+          throw new BadRequestException('Số tiền vượt quá dư nợ còn lại');
+        const wallet = await this.moveWallet(
+          tx,
+          userId,
+          dto.walletId,
+          row.currency,
+          dto.amount,
+          row.type === DebtType.BORROWED,
+        );
+        const remaining = row.remainingAmount.minus(dto.amount);
+        const updated = await tx.debtLoan.update({
+          where: { id },
+          data: {
+            remainingAmount: remaining,
+            status: remaining.isZero() ? DebtStatus.FULLY_PAID : row.status,
+          },
+        });
+        const payment = await tx.debtPayment.create({
+          data: {
+            debtLoanId: id,
+            walletId: dto.walletId,
+            amount: dto.amount,
+            requestId: dto.requestId,
+            requestFingerprint: fingerprint,
+            note: dto.note || null,
+            paymentDate: dto.paymentDate
+              ? new Date(dto.paymentDate)
+              : undefined,
+          },
+        });
+        return {
+          success: true,
+          data: {
+            debtLoan: this.serialize(updated),
+            payment: this.payment(payment),
+            walletNewBalance: Number(wallet.balance),
+          },
+        };
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002')
+        throw new ConflictException(
+          'Mã yêu cầu đã được dùng cho thanh toán khác',
+        );
+      throw error;
     }
-
-    if (debt.status === DebtStatus.FULLY_PAID) {
-      throw new BadRequestException('Khoản nợ/cho vay này đã được thanh toán đầy đủ');
-    }
-
-    const currentRemaining = Number(debt.remainingAmount);
-    if (dto.amount > currentRemaining) {
-      throw new BadRequestException(
-        `Số tiền trả (${dto.amount.toLocaleString()} VND) vượt quá dư nợ còn lại (${currentRemaining.toLocaleString()} VND)`,
-      );
-    }
-
-    const wallet = await this.prisma.wallet.findFirst({
-      where: { id: dto.walletId, userId },
-    });
-    if (!wallet) {
-      throw new NotFoundException('Ví không tồn tại');
-    }
-
-    // For BORROWED: User pays money to lender -> wallet decrements
-    // For LENT: User receives money from borrower -> wallet increments
-    if (debt.type === DebtType.BORROWED && Number(wallet.balance) < dto.amount) {
-      throw new BadRequestException('Số dư trong ví không đủ để thanh toán nợ');
-    }
-
-    const newRemaining = Math.max(0, currentRemaining - dto.amount);
-    const isFullyPaid = newRemaining === 0;
-    const paymentDate = dto.paymentDate ? new Date(dto.paymentDate) : new Date();
-
-    const [updatedWallet, updatedDebt, payment] = await this.prisma.$transaction([
-      this.prisma.wallet.update({
-        where: { id: wallet.id },
-        data: {
-          balance:
-            debt.type === DebtType.BORROWED
-              ? { decrement: dto.amount }
-              : { increment: dto.amount },
-        },
-      }),
-      this.prisma.debtLoan.update({
-        where: { id: debt.id },
-        data: {
-          remainingAmount: newRemaining,
-          status: isFullyPaid ? DebtStatus.FULLY_PAID : debt.status,
-        },
-      }),
-      this.prisma.debtPayment.create({
-        data: {
-          debtLoanId: debt.id,
-          walletId: wallet.id,
-          amount: dto.amount,
-          paymentDate,
-          note: dto.note || `Thanh toán khoản ${debt.type === DebtType.BORROWED ? 'nợ' : 'cho vay'} với ${debt.personName}`,
-        },
-      }),
-    ]);
-
-    return {
-      success: true,
-      message: isFullyPaid
-        ? `🎉 Khoản ${debt.type === DebtType.BORROWED ? 'nợ' : 'cho vay'} với ${debt.personName} đã được thanh toán hoàn tất!`
-        : `Đã ghi nhận thanh toán ${dto.amount.toLocaleString()} VND thành công`,
-      data: {
-        debtLoan: this.serialize(updatedDebt),
-        payment: {
-          ...payment,
-          amount: Number(payment.amount),
-        },
-        walletNewBalance: Number(updatedWallet.balance),
-      },
-    };
   }
 
   async getPayments(userId: string, id: string) {
-    await this.findOne(userId, id);
-
-    const payments = await this.prisma.debtPayment.findMany({
-      where: { debtLoanId: id },
-      include: { wallet: true },
-      orderBy: { paymentDate: 'desc' },
+    const row = await this.prisma.debtLoan.findFirst({
+      where: { id, userId },
+      select: { id: true },
     });
-
-    return {
-      success: true,
-      data: payments.map((p) => ({
-        ...p,
-        amount: Number(p.amount),
-      })),
-    };
+    if (!row) throw new NotFoundException('Khoản nợ/cho vay không tồn tại');
+    const rows = await this.prisma.debtPayment.findMany({
+      where: { debtLoanId: id },
+      include: { wallet: walletSummary },
+      orderBy: order,
+    });
+    return { success: true, data: rows.map((row) => this.payment(row)) };
   }
 }

@@ -191,6 +191,7 @@ model Wallet {
   transfersReceived     Transaction[]               @relation("DestinationWallet")
   goalContributions     SavingsGoalContribution[]
   debtPayments          DebtPayment[]
+  debtOriginations      DebtLoan[]                  @relation("DebtOrigination")
   recurringTransactions RecurringTransaction[]
   splitBills            SplitBill[]
 
@@ -341,6 +342,12 @@ model DebtLoan {
   userId                String
   personName            String
   type                  DebtType
+  currency              String                 @default("VND")
+  requestId             String?                @unique
+  initialWalletId       String?
+  creationFingerprint   String?
+  isTrackingOnly        Boolean                @default(false)
+  initialWallet         Wallet?                @relation("DebtOrigination", fields: [initialWalletId], references: [id], onDelete: Restrict)
   totalAmount           Decimal                @db.Decimal(15, 2)
   remainingAmount       Decimal                @db.Decimal(15, 2)
   dueDate               DateTime?
@@ -363,10 +370,13 @@ model DebtPayment {
   amount                Decimal                @db.Decimal(15, 2)
   paymentDate           DateTime               @default(now())
   note                  String?
+  requestId             String?                @unique
+  requestFingerprint    String?
 
   debtLoan              DebtLoan               @relation(fields: [debtLoanId], references: [id], onDelete: Cascade)
   wallet                Wallet                 @relation(fields: [walletId], references: [id], onDelete: Restrict)
 
+  @@index([debtLoanId, paymentDate, id])
   @@map("debt_payments")
 }
 

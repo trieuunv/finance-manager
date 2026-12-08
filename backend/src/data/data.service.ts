@@ -357,6 +357,11 @@ export class DataService {
           'ví đóng góp',
         );
         ensureRefs(
+          d.debtsLoans.map((x: any) => x.initialWalletId).filter(Boolean),
+          wallets,
+          'ví giải ngân khoản nợ',
+        );
+        ensureRefs(
           d.debtsLoans
             .flatMap((x: any) => x.payments ?? [])
             .map((x: any) => x.walletId),
