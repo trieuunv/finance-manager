@@ -36,6 +36,7 @@ describe('WalletsService currency handling', () => {
       },
       user: { findUnique: jest.fn() },
       savingsGoal: { findMany: jest.fn().mockResolvedValue([]) },
+      recurringTransaction: { count: jest.fn().mockResolvedValue(0) },
       debtLoan: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
       debtPayment: { count: jest.fn().mockResolvedValue(0) },
       transaction: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn(async ({ data }: any) => ({ id: 't1', ...data })) },

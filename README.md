@@ -130,6 +130,15 @@ Outstanding loans and debts are included in net worth. Apply migration
 `20261208010000_debts_loans` before running this version. See
 [debts and loans](documents/debts-loans.md) for behavior, API contracts and validation.
 
+## Recurring transactions
+
+Create daily, weekly, monthly or yearly income/expense schedules with time zones,
+pause/resume them and view successful/failed execution history from
+**Home → Recurring transactions**. Manual execution and background workers share
+atomic, duplicate-safe booking. Apply `20261208020000_recurring_history` before
+running this version. See [recurring transactions](documents/recurring-transactions.md)
+for calendar behavior, retry rules, API contracts and validation.
+
 ## Transaction search
 
 Transaction history also supports advanced date/amount/currency filters, stable

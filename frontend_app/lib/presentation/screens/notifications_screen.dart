@@ -8,6 +8,7 @@ import '../../core/notifications/notification_coordinator.dart';
 import '../../core/services/amount_privacy.dart';
 import '../../data/services/notification_api_service.dart';
 import 'debts_loans_screen.dart';
+import 'recurring_transactions_screen.dart';
 
 Map<String, String> notificationCategoryLabels(BuildContext context) => {
   'ENTRY': context.tr('Ghi chép thu chi'),
@@ -663,6 +664,9 @@ class NotificationSourceScreen extends StatelessWidget {
       return DebtLoanDetailScreen(debtId: data['id'] as String);
     }
     final bill = target['category'] == 'BILL';
+    if (target['category'] == 'RECURRING' && data['id'] is String) {
+      return RecurringDetailScreen(scheduleId:data['id'] as String);
+    }
     String money(dynamic amount) => AmountPrivacy.format(
       NumberFormat('#,##0.##', context.formatLocale),
       amount as num? ?? 0,

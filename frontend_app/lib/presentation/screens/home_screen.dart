@@ -26,6 +26,7 @@ import 'savings_goals_screen.dart';
 import 'debts_loans_screen.dart';
 import 'split_bills_screen.dart';
 import 'tags_screen.dart';
+import 'recurring_transactions_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final UserModel user;
@@ -161,6 +162,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 tooltip: context.tr('Tùy chọn'),
                 onSelected: (action) async {
                   switch (action) {
+                    case 'recurring':
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const RecurringTransactionsScreen(),
+                        ),
+                      );
                     case 'debts':
                       await Navigator.push(
                         context,
@@ -230,6 +238,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
                 },
                 itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'recurring',
+                    child: Text(context.tr('Giao dịch định kỳ')),
+                  ),
                   PopupMenuItem(
                     value: 'split-bills',
                     child: Text(context.tr('Split bills and payments')),
