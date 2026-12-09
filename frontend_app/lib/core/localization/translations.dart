@@ -709,4 +709,6 @@ const englishTranslations = <String, String>{
       "Insufficient wallet balance or the wallet currency changed",
   "Ví đã có lịch sử đóng góp; hãy giữ ví để bảo toàn lịch sử":
       "This wallet has contributions; retain it to preserve the history",
+  "Vui lòng chọn danh mục cho ngân sách":
+      "Please select a category for the budget",
 };
