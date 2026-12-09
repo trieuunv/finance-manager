@@ -29,9 +29,20 @@ export class SplitBillsService {
   }
 
   async create(userId: string, dto: CreateSplitBillDto) {
+    const participants = dto.participants.map((participant) => ({
+      ...participant,
+      name: participant.name.trim(),
+    }));
+    if (participants.some((participant) => !participant.name)) {
+      throw new BadRequestException('Participant names cannot be empty');
+    }
+    const participantNames = participants.map((participant) => participant.name.toLocaleLowerCase());
+    if (new Set(participantNames).size !== participantNames.length) {
+      throw new BadRequestException('Participant names must be unique');
+    }
     let split;
     try {
-      split = computeSplit(dto.totalAmount, dto.participants, dto.includeMe ?? true);
+      split = computeSplit(dto.totalAmount, participants, dto.includeMe ?? true);
     } catch (e) {
       throw new BadRequestException((e as Error).message);
     }
@@ -44,7 +55,9 @@ export class SplitBillsService {
       }
     }
     if (dto.categoryId) {
-      const category = await this.prisma.category.findFirst({ where: { id: dto.categoryId } });
+      const category = await this.prisma.category.findFirst({
+        where: { id: dto.categoryId, OR: [{ userId }, { userId: null }] },
+      });
       if (!category) throw new NotFoundException('Danh mục không tồn tại');
     }
 
