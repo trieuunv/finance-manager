@@ -49,6 +49,9 @@ class ApiConstants {
   // Endpoints Tags
   static String get tags => '$baseUrl/tags';
 
+  // Endpoints Split Bills
+  static String get splitBills => '$baseUrl/split-bills';
+
   // Endpoints Recurring Transactions
   static String get recurringTransactions => '$baseUrl/recurring-transactions';
 

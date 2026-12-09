@@ -24,6 +24,8 @@ import 'admin_portal_screen.dart';
 import 'requests_screen.dart';
 import 'savings_goals_screen.dart';
 import 'debts_loans_screen.dart';
+import 'split_bills_screen.dart';
+import 'tags_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final UserModel user;
@@ -166,6 +168,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           builder: (_) => const DebtsLoansScreen(),
                         ),
                       );
+                    case 'split-bills':
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const SplitBillsScreen()),
+                      );
+                    case 'tags':
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const TagsScreen()),
+                      );
                     case 'savings':
                       await Navigator.push(
                         context,
@@ -218,6 +230,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
                 },
                 itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'split-bills',
+                    child: Text(context.tr('Split bills and payments')),
+                  ),
+                  PopupMenuItem(
+                    value: 'tags',
+                    child: Text(context.tr('Manage tags')),
+                  ),
                   PopupMenuItem(
                     value: 'debts',
                     child: Text(context.tr('Nợ và cho vay')),
