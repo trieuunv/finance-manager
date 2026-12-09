@@ -85,16 +85,20 @@ class _TransactionsTabState extends State<TransactionsTab>
     try {
       final token = await StorageService.getToken();
       if (token == null) throw AppFailure(FailureKind.authentication);
-      final walletRes = await WalletApiService.getWallets(token);
-      final catRes = await CategoryApiService.getCategories(token);
-      List<TagModel> tags = [];
       var tagsLoaded = false;
-      try {
-        tags = await TagApiService.getTags(token);
+      final tagsFuture = TagApiService.getTags(token).then((tags) {
         tagsLoaded = true;
-      } catch (_) {
-        // Tag support is optional for loading the transaction list.
-      }
+        return tags;
+      }).catchError((_) => <TagModel>[]);
+      final results = await Future.wait<Object>([
+        WalletApiService.getWallets(token),
+        CategoryApiService.getCategories(token),
+        tagsFuture,
+      ]);
+      final walletRes = results[0] as WalletFetchResult;
+      final catRes = results[1] as List<CategoryModel>;
+      final tags = results[2] as List<TagModel>;
+      // Tag support is optional for loading the transaction list.
       final availableTagIds = tags.map((tag) => tag.id).toSet();
       if (tagsLoaded &&
           filters.tagIds.any((id) => !availableTagIds.contains(id))) {

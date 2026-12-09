@@ -57,6 +57,12 @@ export class BudgetsService {
     const lookups = new Map<string, Awaited<ReturnType<ExchangeRatesService['loadLookup']>>>();
     for (const transaction of transactions) {
       const from = transaction.wallet.currency;
+      // Same-currency spending needs no historical rate lookup. Skipping this
+      // avoids one database query per transaction date for the common case.
+      if (from === budget.currency) {
+        spent += Number(transaction.amount);
+        continue;
+      }
       const day = transaction.transactionDate.toISOString().slice(0, 10);
       const key = `${day}:${from}:${budget.currency}`;
       if (!lookups.has(key)) {
