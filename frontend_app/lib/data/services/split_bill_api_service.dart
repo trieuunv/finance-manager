@@ -36,7 +36,7 @@ class SplitBillApiService {
         'totalAmount': totalAmount,
         'participants': participants,
         'includeMe': includeMe,
-        if (walletId != null) 'walletId': walletId,
+        'walletId': ?walletId,
       }),
     );
     final body = jsonDecode(response.body) as Map<String, dynamic>;
@@ -55,7 +55,7 @@ class SplitBillApiService {
     final response = await ApiClient.shared.post(
       Uri.parse('${ApiConstants.splitBills}/$billId/shares/$shareId/settle'),
       headers: ApiHeaders.auth(token),
-      body: jsonEncode({'walletId': walletId, if (amount != null) 'amount': amount}),
+      body: jsonEncode({'walletId': walletId, 'amount': ?amount}),
     );
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode != 201 && response.statusCode != 200) {
