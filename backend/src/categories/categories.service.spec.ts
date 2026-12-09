@@ -27,13 +27,13 @@ describe('CategoriesService hierarchy and lifecycle', () => {
   });
 
   it('takes a database advisory lock before checking default seeding', async () => {
-    const queryRaw = jest.fn().mockResolvedValue([]);
-    const tx = { $queryRaw: queryRaw, category: { count: jest.fn().mockResolvedValue(1) } };
+    const executeRaw = jest.fn().mockResolvedValue(0);
+    const tx = { $executeRaw: executeRaw, category: { count: jest.fn().mockResolvedValue(1) } };
     prisma.$transaction.mockImplementation((callback) => callback(tx));
 
     await service.seedDefaultCategories('owner-1');
 
-    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(executeRaw).toHaveBeenCalledTimes(1);
     expect(tx.category.count).toHaveBeenCalledWith({ where: { userId: 'owner-1' } });
   });
 
