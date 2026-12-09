@@ -193,4 +193,4 @@ Apply `20261203000000_family_groups` to an existing PostgreSQL installation with
 
 ## License
 
-This project is licensed under the **MIT License** — feel free to use, modify, and distribute with attribution.
+This project is licensed under the [MIT License](LICENSE) — feel free to use, modify, and distribute with attribution.
