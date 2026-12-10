@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma, TransactionType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { toNumber } from '../common/utils/serialize';
@@ -36,23 +40,28 @@ export class SplitBillsService {
     if (participants.some((participant) => !participant.name)) {
       throw new BadRequestException('Participant names cannot be empty');
     }
-    const participantNames = participants.map((participant) => participant.name.toLocaleLowerCase());
+    const participantNames = participants.map((participant) =>
+      participant.name.toLocaleLowerCase(),
+    );
     if (new Set(participantNames).size !== participantNames.length) {
       throw new BadRequestException('Participant names must be unique');
     }
     let split;
     try {
-      split = computeSplit(dto.totalAmount, participants, dto.includeMe ?? true);
+      split = computeSplit(
+        dto.totalAmount,
+        participants,
+        dto.includeMe ?? true,
+      );
     } catch (e) {
       throw new BadRequestException((e as Error).message);
     }
 
     if (dto.walletId) {
-      const wallet = await this.prisma.wallet.findFirst({ where: { id: dto.walletId, userId } });
+      const wallet = await this.prisma.wallet.findFirst({
+        where: { id: dto.walletId, userId },
+      });
       if (!wallet) throw new NotFoundException('Ví không tồn tại');
-      if (Number(wallet.balance) < dto.totalAmount) {
-        throw new BadRequestException('Số dư trong ví không đủ để thanh toán hóa đơn');
-      }
     }
     if (dto.categoryId) {
       const category = await this.prisma.category.findFirst({
@@ -64,7 +73,7 @@ export class SplitBillsService {
     const billDate = dto.billDate ? new Date(dto.billDate) : new Date();
 
     const bill = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.splitBill.create({
+      let created = await tx.splitBill.create({
         data: {
           userId,
           walletId: dto.walletId || null,
@@ -79,7 +88,7 @@ export class SplitBillsService {
       });
 
       if (dto.walletId) {
-        await tx.transaction.create({
+        const transaction = await tx.transaction.create({
           data: {
             userId,
             walletId: dto.walletId,
@@ -90,10 +99,24 @@ export class SplitBillsService {
             note: `[Chia hóa đơn] ${dto.title}`,
           },
         });
-        await tx.wallet.update({
-          where: { id: dto.walletId },
+        created = await tx.splitBill.update({
+          where: { id: created.id },
+          data: { transactionId: transaction.id },
+          include: { shares: true },
+        });
+        const changed = await tx.wallet.updateMany({
+          where: {
+            id: dto.walletId,
+            userId,
+            balance: { gte: dto.totalAmount },
+          },
           data: { balance: { decrement: dto.totalAmount } },
         });
+        if (changed.count !== 1) {
+          throw new BadRequestException(
+            'Số dư trong ví không đủ để thanh toán hóa đơn',
+          );
+        }
       }
       return created;
     });
@@ -127,41 +150,68 @@ export class SplitBillsService {
     const totals = new Map<string, number>();
     for (const s of shares) {
       const outstanding = toNumber(s.amount) - toNumber(s.paidAmount);
-      totals.set(s.participantName, (totals.get(s.participantName) ?? 0) + outstanding);
+      totals.set(
+        s.participantName,
+        (totals.get(s.participantName) ?? 0) + outstanding,
+      );
     }
     const data = [...totals.entries()]
       .map(([participantName, owes]) => ({ participantName, owes }))
       .sort((a, b) => b.owes - a.owes);
-    return { success: true, data, totalOwed: data.reduce((sum, d) => sum + d.owes, 0) };
+    return {
+      success: true,
+      data,
+      totalOwed: data.reduce((sum, d) => sum + d.owes, 0),
+    };
   }
 
-  async settle(userId: string, billId: string, shareId: string, dto: SettleShareDto) {
+  async settle(
+    userId: string,
+    billId: string,
+    shareId: string,
+    dto: SettleShareDto,
+  ) {
     const share = await this.prisma.splitShare.findFirst({
       where: { id: shareId, splitBillId: billId, splitBill: { userId } },
       include: { splitBill: true },
     });
     if (!share) throw new NotFoundException('Phần chia không tồn tại');
 
-    const wallet = await this.prisma.wallet.findFirst({ where: { id: dto.walletId, userId } });
+    const wallet = await this.prisma.wallet.findFirst({
+      where: { id: dto.walletId, userId },
+    });
     if (!wallet) throw new NotFoundException('Ví không tồn tại');
 
     const outstanding = toNumber(share.amount) - toNumber(share.paidAmount);
     const amount = dto.amount ?? outstanding;
-    if (outstanding <= 0) throw new BadRequestException('Phần chia này đã được thanh toán đủ');
+    if (outstanding <= 0)
+      throw new BadRequestException('Phần chia này đã được thanh toán đủ');
     if (amount > outstanding) {
-      throw new BadRequestException(`Số tiền vượt quá số còn nợ (${outstanding})`);
+      throw new BadRequestException(
+        `Số tiền vượt quá số còn nợ (${outstanding})`,
+      );
     }
     const fullyPaid = amount >= outstanding;
 
-    await this.prisma.$transaction([
-      this.prisma.splitShare.update({
-        where: { id: shareId },
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.splitShare.updateMany({
+        where: {
+          id: shareId,
+          splitBillId: billId,
+          splitBill: { userId },
+          paidAmount: { equals: share.paidAmount },
+        },
         data: {
           paidAmount: { increment: amount },
           settledAt: fullyPaid ? new Date() : null,
         },
-      }),
-      this.prisma.transaction.create({
+      });
+      if (changed.count !== 1) {
+        throw new BadRequestException(
+          'Phần chia đã được cập nhật đồng thời; hãy tải lại và thử lại',
+        );
+      }
+      await tx.transaction.create({
         data: {
           userId,
           walletId: wallet.id,
@@ -169,13 +219,14 @@ export class SplitBillsService {
           type: TransactionType.INCOME,
           transactionDate: new Date(),
           note: `[Chia hóa đơn] ${share.participantName} trả: ${share.splitBill.title}`,
+          splitShareId: shareId,
         },
-      }),
-      this.prisma.wallet.update({
+      });
+      await tx.wallet.update({
         where: { id: wallet.id },
         data: { balance: { increment: amount } },
-      }),
-    ]);
+      });
+    });
 
     return this.findOne(userId, billId);
   }
