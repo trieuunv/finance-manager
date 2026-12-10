@@ -19,6 +19,21 @@ class TransactionCreateResult {
 }
 
 class TransactionApiService {
+  static Future<TransactionModel> getTransaction({
+    required String token,
+    required String id,
+  }) async {
+    final response = await ApiClient.shared.get(
+      Uri.parse('${ApiConstants.transactions}/$id'),
+      headers: ApiHeaders.auth(token),
+    );
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode != 200) {
+      throw Exception(data['message'] ?? 'Không thể tải chi tiết giao dịch');
+    }
+    return TransactionModel.fromJson(data['data'] as Map<String, dynamic>);
+  }
+
   static Future<List<TransactionModel>> getTransactions({
     required String token,
     String? startDate,
@@ -126,9 +141,10 @@ class TransactionApiService {
     required String sourceWalletId,
     required String destinationWalletId,
     required double amount,
-    required double transferFee,
+    double? transferFee,
     required DateTime transactionDate,
     String? note,
+    List<String>? tagIds,
   }) async {
     final response = await ApiClient.shared.patch(
       Uri.parse('${ApiConstants.transactions}/$id'),
@@ -137,9 +153,10 @@ class TransactionApiService {
         'walletId': sourceWalletId,
         'destinationWalletId': destinationWalletId,
         'amount': amount,
-        'transferFee': transferFee,
+        if (transferFee != null) 'transferFee': transferFee,
         'transactionDate': transactionDate.toIso8601String(),
         'note': note,
+        if (tagIds != null) 'tagIds': tagIds,
       }),
     );
     if (response.statusCode != 200) {
@@ -147,6 +164,36 @@ class TransactionApiService {
       throw Exception(
         data['message'] ?? 'Không thể cập nhật giao dịch chuyển tiền',
       );
+    }
+  }
+
+  static Future<void> updateTransaction({
+    required String token,
+    required String id,
+    required String walletId,
+    required String? categoryId,
+    required double amount,
+    required String type,
+    required DateTime transactionDate,
+    required String? note,
+    required List<String> tagIds,
+  }) async {
+    final response = await ApiClient.shared.patch(
+      Uri.parse('${ApiConstants.transactions}/$id'),
+      headers: ApiHeaders.auth(token),
+      body: jsonEncode({
+        'walletId': walletId,
+        'categoryId': categoryId,
+        'amount': amount,
+        'type': type,
+        'transactionDate': transactionDate.toIso8601String(),
+        'note': note,
+        'tagIds': tagIds,
+      }),
+    );
+    if (response.statusCode != 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      throw Exception(data['message'] ?? 'Không thể cập nhật giao dịch');
     }
   }
 
