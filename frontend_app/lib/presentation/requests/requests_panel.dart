@@ -87,6 +87,7 @@ class _RequestsPanelState extends State<RequestsPanel> {
                       ? context.tr('Nhập ít nhất 3 ký tự')
                       : null,
                 ),
+                const SizedBox(height: 12),
                 TextFormField(
                   controller: description,
                   enabled: enabled,
@@ -332,6 +333,7 @@ class _RequestDetailsState extends State<_RequestDetails> {
                       : requestStatuses,
                   enabled ? (value) => update(() => status = value!) : null,
                 ),
+                const SizedBox(height: 12),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(context.tr('Tôi tiếp nhận yêu cầu này')),
@@ -340,6 +342,7 @@ class _RequestDetailsState extends State<_RequestDetails> {
                       ? (value) => update(() => takeOwnership = value!)
                       : null,
                 ),
+                const SizedBox(height: 12),
                 TextFormField(
                   controller: response,
                   enabled: enabled,

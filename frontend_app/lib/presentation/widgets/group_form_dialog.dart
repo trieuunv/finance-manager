@@ -210,6 +210,8 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
     }
   }
 
+  Widget _fieldGap() => const SizedBox(height: 16);
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(_title),
@@ -300,6 +302,8 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                       : (value) => setState(() => _currency = value!),
                 ),
               if (_hasAmount)
+                _fieldGap(),
+              if (_hasAmount)
                 TextFormField(
                   controller: _amount,
                   enabled: !_busy && _pending == null,
@@ -331,6 +335,7 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                   },
                 ),
               if (widget.action == GroupAction.budget) ...[
+                _fieldGap(),
                 DropdownButtonFormField<int>(
                   initialValue: _month,
                   decoration: InputDecoration(labelText: context.tr('Tháng')),
@@ -345,6 +350,7 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                       ? null
                       : (value) => setState(() => _month = value!),
                 ),
+                _fieldGap(),
                 TextFormField(
                   controller: _year,
                   enabled: !_busy && _pending == null,
@@ -359,6 +365,7 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                 ),
               ],
               if (widget.action == GroupAction.expense) ...[
+                _fieldGap(),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(context.tr('Ngày chi tiêu')),
@@ -378,6 +385,7 @@ class _GroupFormDialogState extends State<GroupFormDialog> {
                           }
                         },
                 ),
+                _fieldGap(),
                 DropdownButtonFormField<String>(
                   initialValue: _source,
                   isExpanded: true,
