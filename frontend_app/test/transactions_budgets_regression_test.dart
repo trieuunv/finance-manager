@@ -209,6 +209,16 @@ void main() {
       await tester.tap(find.text('Chuyển tiền nội bộ'));
       await pumpLoaded(tester);
 
+      await tester.scrollUntilVisible(
+        find.text('Chỉnh sửa giao dịch'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(find.text('Chỉnh sửa giao dịch'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chỉnh sửa giao dịch'));
+      await pumpLoaded(tester);
+
       // Change source wallet from Tiền mặt (w1) to Ngân hàng (w2), matching initial destination.
       await tester.tap(find.text('Tiền mặt (VND)').first);
       await tester.pumpAndSettle();
@@ -217,7 +227,14 @@ void main() {
 
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('Lưu'));
+      await tester.scrollUntilVisible(
+        find.text('Lưu thay đổi'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(find.text('Lưu thay đổi'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lưu thay đổi'));
       await pumpLoaded(tester);
 
       expect(patchedBody, isNotNull);
