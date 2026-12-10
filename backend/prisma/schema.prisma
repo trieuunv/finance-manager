@@ -250,10 +250,14 @@ model Transaction {
   tags                  TransactionTag[]
   receipts              ReceiptAttachment[]
   recurringExecution    RecurringExecution?
+  splitBill             SplitBill?
+  splitShareId          String?
+  splitShare            SplitShare?              @relation(fields: [splitShareId], references: [id], onDelete: SetNull)
 
   @@index([userId, transactionDate(sort: Desc)])
   @@index([walletId])
   @@index([categoryId])
+  @@index([splitShareId])
   @@map("transactions")
 }
 
@@ -467,6 +471,7 @@ model RecurringExecution {
 
 model SplitBill {
   id                    String                 @id @default(uuid())
+  transactionId         String?                @unique
   userId                String
   walletId              String?                // Ví đã trả hóa đơn (null nếu không ghi nhận chi tiêu)
   title                 String
@@ -479,6 +484,7 @@ model SplitBill {
   user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   wallet                Wallet?                @relation(fields: [walletId], references: [id], onDelete: SetNull)
   shares                SplitShare[]
+  transaction           Transaction?           @relation(fields: [transactionId], references: [id], onDelete: SetNull)
 
   @@index([userId, billDate(sort: Desc)])
   @@map("split_bills")
@@ -493,6 +499,7 @@ model SplitShare {
   settledAt             DateTime?
 
   splitBill             SplitBill              @relation(fields: [splitBillId], references: [id], onDelete: Cascade)
+  transactions          Transaction[]
 
   @@index([splitBillId])
   @@map("split_shares")

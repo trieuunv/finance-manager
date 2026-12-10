@@ -44,6 +44,7 @@ class TransactionModel {
   final WalletModel? fromWallet;
   final WalletModel? toWallet;
   final List<TagModel> tags;
+  final bool isLinkedToManagedRecord;
 
   TransactionModel({
     required this.id,
@@ -64,6 +65,7 @@ class TransactionModel {
     this.fromWallet,
     this.toWallet,
     this.tags = const [],
+    this.isLinkedToManagedRecord = false,
   });
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
@@ -101,6 +103,11 @@ class TransactionModel {
               .map(TagModel.fromJson)
               .toList() ??
           const [],
+      isLinkedToManagedRecord:
+          json['recurringExecution'] != null ||
+          json['splitBill'] != null ||
+          json['splitShare'] != null ||
+          (json['note'] as String?)?.startsWith('[Chia hóa đơn]') == true,
     );
   }
 }

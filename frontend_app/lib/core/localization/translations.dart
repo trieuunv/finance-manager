@@ -3,9 +3,25 @@ import 'recurring_translations.dart';
 
 // Shared source-message catalog for Vietnamese and English.
 const englishTranslations = <String, String>{
+  'Chi tiết giao dịch': 'Transaction details',
+  'Chỉnh sửa giao dịch': 'Edit transaction',
+  'Ngày giao dịch': 'Transaction date',
+  'Xóa giao dịch': 'Delete transaction',
+  'Xóa giao dịch sẽ cập nhật lại số dư ví. Bạn có muốn tiếp tục?':
+      'Deleting this transaction will update the wallet balance. Continue?',
+  'Số tiền nhận': 'Received amount',
+  'Giao dịch được liên kết': 'Linked transaction',
+  'Hãy chỉnh sửa giao dịch từ tính năng chia hóa đơn hoặc giao dịch định kỳ để giữ số liệu đồng bộ.': 'Edit this transaction from split bills or recurring transactions to keep related records synchronized.',
+  'Không có danh mục': 'No category',
+  'Chọn ví đích khác ví nguồn':
+      'Choose a destination wallet different from the source',
+  'Lưu thay đổi': 'Save changes',
+  'Để trống để giữ phí cũ và quy đổi theo ví nguồn mới.':
+      'Leave blank to keep the old fee converted to the new source currency.',
   ...recurringTranslations,
   'Nợ và cho vay': 'Debts and loans',
-  'Dữ liệu cũ chưa lưu ví giải ngân.': 'Legacy data does not identify the initial wallet.',
+  'Dữ liệu cũ chưa lưu ví giải ngân.':
+      'Legacy data does not identify the initial wallet.',
   'Theo dõi dư nợ và các lần trả tiền': 'Track balances and partial repayments',
   'Tạo khoản nợ / cho vay': 'Create debt or loan',
   'Chỉnh sửa khoản nợ': 'Edit debt or loan',
@@ -24,12 +40,18 @@ const englishTranslations = <String, String>{
   'Chỉ theo dõi khoản có sẵn': 'Track an existing balance only',
   'Chọn ví': 'Choose wallet',
   'Vui lòng chọn ví': 'Please choose a wallet',
-  'Khoản có sẵn không điều chỉnh số dư ví.': 'Existing balances do not change wallet balances.',
-  'Thanh toán trừ tiền khỏi ví đã chọn.': 'Repayment debits the selected wallet.',
-  'Tiền trả được cộng vào ví đã chọn.': 'Repayment credits the selected wallet.',
-  'Tiền vay được cộng vào ví đã chọn.': 'Borrowed money credits the selected wallet.',
-  'Tiền cho vay được trừ khỏi ví đã chọn.': 'Lent money debits the selected wallet.',
-  'Chưa có ví cùng tiền tệ. Hãy tạo ví để thanh toán.': 'No wallet in this currency. Create one to record repayment.',
+  'Khoản có sẵn không điều chỉnh số dư ví.':
+      'Existing balances do not change wallet balances.',
+  'Thanh toán trừ tiền khỏi ví đã chọn.':
+      'Repayment debits the selected wallet.',
+  'Tiền trả được cộng vào ví đã chọn.':
+      'Repayment credits the selected wallet.',
+  'Tiền vay được cộng vào ví đã chọn.':
+      'Borrowed money credits the selected wallet.',
+  'Tiền cho vay được trừ khỏi ví đã chọn.':
+      'Lent money debits the selected wallet.',
+  'Chưa có ví cùng tiền tệ. Hãy tạo ví để thanh toán.':
+      'No wallet in this currency. Create one to record repayment.',
   'Lãi suất tham khảo (%)': 'Reference interest rate (%)',
   'Lãi suất tham khảo: {0}%': 'Reference interest rate: {0}%',
   'Lãi suất không hợp lệ': 'Invalid interest rate',
@@ -52,7 +74,8 @@ const englishTranslations = <String, String>{
   'Đã quá hạn trả': 'Overdue',
   'Chi tiết khoản nợ / cho vay': 'Debt or loan details',
   'Xóa khoản nợ?': 'Delete this debt or loan?',
-  'Khoản theo dõi này sẽ bị xóa. Số dư ví không thay đổi.': 'This tracked balance will be deleted. Wallet balances stay unchanged.',
+  'Khoản theo dõi này sẽ bị xóa. Số dư ví không thay đổi.':
+      'This tracked balance will be deleted. Wallet balances stay unchanged.',
   'Ví giải ngân: {0}': 'Initial wallet: {0}',
   'Thử lại thanh toán': 'Retry repayment',
   'Tiếp tục theo dõi': 'Resume tracking',
@@ -60,16 +83,22 @@ const englishTranslations = <String, String>{
   'Đã thanh toán trước lịch sử: {0}': 'Paid before recorded history: {0}',
   'Chưa có thanh toán.': 'No repayments yet.',
   'Số tiền vượt quá dư nợ còn lại': 'Amount exceeds the remaining balance',
-  'Số tiền không hợp lệ theo tiền tệ của khoản nợ': 'Invalid amount for this debt currency',
+  'Số tiền không hợp lệ theo tiền tệ của khoản nợ':
+      'Invalid amount for this debt currency',
   'Khoản nợ/cho vay không tồn tại': 'Debt or loan not found',
   'Loại khoản nợ không hợp lệ': 'Invalid debt type',
   'Trạng thái không hợp lệ': 'Invalid status',
-  'Mã yêu cầu đã được dùng cho khoản nợ khác': 'Request ID already used for another debt or loan',
-  'Mã yêu cầu đã được dùng cho thanh toán khác': 'Request ID already used for another repayment',
+  'Mã yêu cầu đã được dùng cho khoản nợ khác':
+      'Request ID already used for another debt or loan',
+  'Mã yêu cầu đã được dùng cho thanh toán khác':
+      'Request ID already used for another repayment',
   'Ví phải cùng tiền tệ với khoản nợ': 'Wallet must use the debt currency',
-  'Số dư ví không hợp lệ, không đủ hoặc tiền tệ vừa thay đổi': 'Invalid or insufficient wallet balance, or the currency changed',
-  'Hãy ghi nhận thanh toán để tất toán khoản nợ': 'Record repayments to settle this debt',
-  'Khoản nợ đã có luân chuyển tiền hoặc lịch sử thanh toán; hãy giữ lại lịch sử': 'This debt has wallet movements or repayments; retain its history',
+  'Số dư ví không hợp lệ, không đủ hoặc tiền tệ vừa thay đổi':
+      'Invalid or insufficient wallet balance, or the currency changed',
+  'Hãy ghi nhận thanh toán để tất toán khoản nợ':
+      'Record repayments to settle this debt',
+  'Khoản nợ đã có luân chuyển tiền hoặc lịch sử thanh toán; hãy giữ lại lịch sử':
+      'This debt has wallet movements or repayments; retain its history',
   'Khoản nợ đã được tất toán': 'This debt is fully paid',
   'Ví đã có lịch sử đóng góp hoặc khoản nợ; hãy giữ ví để bảo toàn lịch sử': 'This wallet has contributions or debt history; retain it to preserve the history',
   'Nhãn': 'Tags',
