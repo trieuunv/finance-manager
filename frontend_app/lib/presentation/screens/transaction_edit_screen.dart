@@ -102,8 +102,9 @@ class _TransactionEditScreenState extends State<TransactionEditScreen> {
     }
     setState(() => _saving = true);
     try {
+      final loginAgainMessage = context.tr('Vui lòng đăng nhập lại');
       final token = await StorageService.getToken();
-      if (token == null) throw Exception(context.tr('Vui lòng đăng nhập lại'));
+      if (token == null) throw Exception(loginAgainMessage);
       if (_isTransfer) {
         await TransactionApiService.updateTransfer(
           token: token,

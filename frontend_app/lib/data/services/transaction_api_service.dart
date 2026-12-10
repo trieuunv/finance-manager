@@ -153,10 +153,10 @@ class TransactionApiService {
         'walletId': sourceWalletId,
         'destinationWalletId': destinationWalletId,
         'amount': amount,
-        if (transferFee != null) 'transferFee': transferFee,
+        'transferFee': ?transferFee,
         'transactionDate': transactionDate.toIso8601String(),
         'note': note,
-        if (tagIds != null) 'tagIds': tagIds,
+        'tagIds': ?tagIds,
       }),
     );
     if (response.statusCode != 200) {

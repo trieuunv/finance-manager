@@ -94,8 +94,9 @@ class _TransactionDetailsScreenState extends State<TransactionDetailsScreen> {
     if (confirmed != true || !mounted) return;
     setState(() => _deleting = true);
     try {
+      final loginAgainMessage = context.tr('Vui lòng đăng nhập lại');
       final token = await StorageService.getToken();
-      if (token == null) throw Exception(context.tr('Vui lòng đăng nhập lại'));
+      if (token == null) throw Exception(loginAgainMessage);
       await TransactionApiService.deleteTransaction(token, _transaction.id);
       FinanceChanges.publish();
       if (mounted) Navigator.pop(context, true);
